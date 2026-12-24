@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { RadarScope } from "../components/RadarScope";
 import { SantaLocationPill } from "../components/SantaLocationPill";
 import { formatClock, interpolateSignal, statusFor } from "../lib/status";
-import type { LiveState } from "../lib/types";
+import type { LiveState, SantaLocation } from "../lib/types";
 
 const PRESETS = [
   { label: "30 s", ms: 30_000 },
@@ -25,6 +25,11 @@ const TEASER_MODES: Array<{ mode: TeaserMode; label: string }> = [
   { mode: "close", label: "Closer (0–45%)" },
 ];
 
+const SANTA_LOCATIONS: Array<{ location: SantaLocation; label: string }> = [
+  { location: "north_pole", label: "North Pole" },
+  { location: "human_world", label: "Human World" },
+];
+
 export function AdminPage() {
   const [password, setPassword] = useState("");
   const [authed, setAuthed] = useState(false);
@@ -36,6 +41,7 @@ export function AdminPage() {
   const [testBusy, setTestBusy] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
   const teaserMode: TeaserMode = status?.teaserMode === "close" ? "close" : "far";
+  const santaLocation: SantaLocation = status?.location === "human_world" ? "human_world" : "north_pole";
 
   const refresh = useCallback(async () => {
     const res = await fetch("/api/admin/status", { credentials: "include", cache: "no-store" });
@@ -165,6 +171,30 @@ export function AdminPage() {
     }
   };
 
+  const setSantaLocation = async (location: SantaLocation) => {
+    if (location === santaLocation) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/location", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ location }),
+      });
+      if (res.status === 401) {
+        setAuthed(false);
+        return;
+      }
+      if (res.ok) {
+        const data = (await res.json()) as AdminStatus;
+        setStatus(data);
+      }
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const sendTestAlert = async () => {
     setTestBusy(true);
     setTestResult(null);
@@ -281,7 +311,21 @@ export function AdminPage() {
         </section>
 
         <section className="admin-controls">
-          <p className="admin-label">Standby signal</p>
+          <p className="admin-label">Santa location</p>
+          <div className="preset-row two">
+            {SANTA_LOCATIONS.map((option) => (
+              <button
+                key={option.location}
+                type="button"
+                className={`preset ${santaLocation === option.location ? "selected" : ""}`}
+                onClick={() => void setSantaLocation(option.location)}
+                disabled={busy}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <p className="admin-label ramp-label">Standby signal</p>
           <div className="preset-row two">
             {TEASER_MODES.map((option) => (
               <button

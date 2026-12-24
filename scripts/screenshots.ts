@@ -25,6 +25,28 @@ async function waitFor(url: string) {
   throw new Error("server did not start");
 }
 
+async function pauseHumanWorldBlink(page: Page) {
+  await page.evaluate(() => {
+    for (const el of document.querySelectorAll(".santa-location.human-world, .santa-location.human-world .santa-location-dot")) {
+      for (const anim of el.getAnimations()) {
+        anim.currentTime = 0;
+        anim.pause();
+      }
+    }
+  });
+}
+
+async function assertPreviewCentered(page: Page) {
+  const card = await page.locator(".preview-card").boundingBox();
+  const pill = await page.locator(".preview-location").boundingBox();
+  if (!card || !pill) throw new Error("preview location badge missing boxes");
+  const cardMid = card.x + card.width / 2;
+  const pillMid = pill.x + pill.width / 2;
+  if (Math.abs(cardMid - pillMid) > 4) {
+    throw new Error(`preview location badge not centered: cardMid=${cardMid} pillMid=${pillMid}`);
+  }
+}
+
 async function assertClean(page: Page, label: string) {
   const overflow = await page.evaluate(() => {
     const doc = document.documentElement;
@@ -140,22 +162,35 @@ async function main() {
     await mobile.click("button[type=submit]");
     await mobile.waitForSelector("text=Start");
     await mobile.waitForSelector("text=Standby · Far (0–19%)");
+    await mobile.waitForSelector("text=Santa location");
+    await mobile.waitForSelector("text=North Pole");
+    await mobile.waitForSelector("text=Human World");
     await mobile.waitForSelector("text=Standby signal");
     await mobile.waitForSelector("text=Far (0–19%)");
     await mobile.waitForSelector("text=Closer (0–45%)");
     await mobile.waitForSelector("text=Alerts still fire only on real START (>20%)");
     await mobile.waitForSelector("text=Alerts:");
     await mobile.waitForSelector("text=Send Test Alert");
+    await mobile.waitForSelector("text=NORTH POLE");
+    await assertPreviewCentered(mobile);
     await assertClean(mobile, "admin-panel");
     await mobile.screenshot({ path: path.join(ARTIFACTS, "en-admin-panel-390.png") });
     await mobile.screenshot({ path: path.join(ARTIFACTS, "en-admin-push-390.png") });
     await mobile.screenshot({ path: path.join(ARTIFACTS, "admin-far-standby-390.png") });
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "admin-north-pole-390.png") });
 
     await mobile.click('button.preset:has-text("Closer (0–45%)")');
     await mobile.waitForSelector("text=Standby · Closer (0–45%)");
+    const stillPole = await mobile.locator("text=NORTH POLE").count();
+    if (!stillPole) throw new Error("closer standby must not flip the location badge");
+    await mobile.click('button.preset:has-text("Human World")');
     await mobile.waitForSelector("text=HUMAN WORLD");
-    await assertClean(mobile, "admin-closer-location");
+    await mobile.waitForSelector('button.preset.selected:has-text("Human World")');
+    await assertPreviewCentered(mobile);
+    await pauseHumanWorldBlink(mobile);
+    await assertClean(mobile, "admin-human-world-location");
     await mobile.screenshot({ path: path.join(ARTIFACTS, "admin-human-world-preview-390.png") });
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "admin-human-world-390.png") });
 
     let closerBlip = false;
     for (let i = 0; i < 160; i++) {
@@ -175,7 +210,8 @@ async function main() {
     attach(kidCloser);
     await kidCloser.goto(`${BASE}/`, { waitUntil: "load" });
     await kidCloser.waitForSelector("text=HUMAN WORLD");
-    await assertClean(kidCloser, "kid-closer-location");
+    await pauseHumanWorldBlink(kidCloser);
+    await assertClean(kidCloser, "kid-human-world-location");
     await kidCloser.screenshot({ path: path.join(ARTIFACTS, "kid-human-world-390.png") });
     let kidCloserBlip = false;
     for (let i = 0; i < 160; i++) {
@@ -201,8 +237,16 @@ async function main() {
     await mobile.waitForSelector("text=Standby · Far (0–19%)");
     await assertClean(mobile, "admin-far-again");
     await mobile.screenshot({ path: path.join(ARTIFACTS, "admin-far-selected-390.png") });
+    await mobile.click('button.preset:has-text("North Pole")');
+    await mobile.waitForSelector("text=NORTH POLE");
+    await mobile.waitForSelector('button.preset.selected:has-text("North Pole")');
+    await assertPreviewCentered(mobile);
+    await assertClean(mobile, "admin-north-pole-selected");
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "admin-north-pole-selected-390.png") });
     await mobile.click('button.preset:has-text("Closer (0–45%)")');
     await mobile.waitForSelector("text=Standby · Closer (0–45%)");
+    await mobile.click('button.preset:has-text("Human World")');
+    await mobile.waitForSelector("text=HUMAN WORLD");
 
     const login = await fetch(`${BASE}/api/admin/login`, {
       method: "POST",
@@ -253,6 +297,7 @@ async function main() {
     await desktop.goto(`${BASE}/`, { waitUntil: "load" });
     await sleep(400);
     await desktop.waitForSelector("text=HUMAN WORLD");
+    await pauseHumanWorldBlink(desktop);
     await assertClean(desktop, "kid-desktop");
     await desktop.screenshot({ path: path.join(ARTIFACTS, "en-kid-desktop-1280.png") });
     await desktop.screenshot({ path: path.join(ARTIFACTS, "kid-human-world-desktop-1280.png") });
