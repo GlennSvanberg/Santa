@@ -8,7 +8,7 @@ export function SignalMeter({ signal }: Props) {
   const lit = Math.round((pct / 100) * segs);
 
   return (
-    <div className="meter" aria-label={`Signalstyrka ${pct} procent`}>
+    <div className="meter" aria-label={`Signal strength ${pct} percent`}>
       <div className="meter-head">
         <span>SIGNAL</span>
         <strong>{pct}%</strong>

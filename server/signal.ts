@@ -1,3 +1,6 @@
+import { labelFor, phaseFor, type RadarPhase } from "./copy.js";
+import type { TeaserSnapshot } from "./teaser.js";
+
 export type TrackerRow = {
   active: boolean;
   startedAt: number | null;
@@ -7,13 +10,21 @@ export type TrackerRow = {
 
 export type LiveState = {
   active: boolean;
+  teaser: boolean;
   signal: number;
+  phase: RadarPhase;
+  label: string;
   startedAt: number | null;
   durationMs: number;
   elapsedMs: number;
   remainingMs: number;
   serverTime: number;
   connected: number;
+  teaserStartedAt: number | null;
+  teaserDurationMs: number;
+  teaserPeak: number;
+  teaserFadeMs: number;
+  nextTeaserAt: number | null;
 };
 
 /** Slight ease-in: early seconds stay suspenseful, the finish feels quicker. */
@@ -29,7 +40,7 @@ export function computeProgress(row: TrackerRow, now = Date.now()): number {
   return Math.min(1, elapsed / row.durationMs);
 }
 
-/** Live signal 0..100, deterministic from SQLite timestamps. */
+/** Live ramp signal 0..100, deterministic from SQLite timestamps. */
 export function computeSignal(row: TrackerRow, now = Date.now()): number {
   if (!row.active) return 0;
   const progress = computeProgress(row, now);
@@ -47,16 +58,42 @@ export function computeRemainingMs(row: TrackerRow, now = Date.now()): number {
   return Math.max(0, row.durationMs - (now - row.startedAt));
 }
 
-export function toLiveState(row: TrackerRow, connected: number, now = Date.now()): LiveState {
+const IDLE_TEASER: TeaserSnapshot = {
+  teaser: false,
+  signal: 0,
+  teaserStartedAt: null,
+  teaserDurationMs: 0,
+  teaserPeak: 0,
+  teaserFadeMs: 0,
+  nextTeaserAt: null,
+};
+
+export function toLiveState(
+  row: TrackerRow,
+  connected: number,
+  now = Date.now(),
+  teaserSnap: TeaserSnapshot = IDLE_TEASER,
+): LiveState {
+  const active = row.active;
+  const teaser = !active && teaserSnap.teaser;
+  const signal = active ? computeSignal(row, now) : teaserSnap.signal;
   return {
-    active: row.active,
-    signal: computeSignal(row, now),
+    active,
+    teaser,
+    signal,
+    phase: phaseFor(active, teaser, signal),
+    label: labelFor(active, teaser, signal),
     startedAt: row.startedAt,
     durationMs: row.durationMs,
     elapsedMs: computeElapsedMs(row, now),
     remainingMs: computeRemainingMs(row, now),
     serverTime: now,
     connected,
+    teaserStartedAt: active ? null : teaserSnap.teaserStartedAt,
+    teaserDurationMs: active ? 0 : teaserSnap.teaserDurationMs,
+    teaserPeak: active ? 0 : teaserSnap.teaserPeak,
+    teaserFadeMs: active ? 0 : teaserSnap.teaserFadeMs,
+    nextTeaserAt: active ? null : teaserSnap.nextTeaserAt,
   };
 }
 

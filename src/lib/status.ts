@@ -5,33 +5,59 @@ export function easeIn(t: number): number {
   return Math.pow(x, 1.35);
 }
 
-export function interpolateSignal(state: LiveState, now = Date.now(), clockOffset = 0): number {
-  if (!state.active || state.startedAt == null || state.durationMs <= 0) return 0;
-  const serverNow = now + clockOffset;
-  const elapsed = serverNow - state.startedAt;
-  if (elapsed <= 0) return 0;
-  const t = Math.min(1, elapsed / state.durationMs);
-  if (t >= 1) return 100;
-  return easeIn(t) * 100;
+function smoothstep(t: number): number {
+  const x = Math.min(1, Math.max(0, t));
+  return x * x * (3 - 2 * x);
 }
 
-export function statusFor(active: boolean, signal: number): StatusCopy {
-  if (!active || signal < 1) {
-    return { label: "SÖKER SIGNAL…", detail: "Ingen tomtesignal än", band: "standby" };
+export function interpolateSignal(state: LiveState, now = Date.now(), clockOffset = 0): number {
+  const serverNow = now + clockOffset;
+  if (state.active && state.startedAt != null && state.durationMs > 0) {
+    const elapsed = serverNow - state.startedAt;
+    if (elapsed <= 0) return 0;
+    const t = Math.min(1, elapsed / state.durationMs);
+    if (t >= 1) return 100;
+    return easeIn(t) * 100;
   }
-  if (signal >= 100) {
-    return { label: "TOMTEN ÄR HÄR!", detail: "God jul — han knackar på!", band: "here" };
+
+  if (state.teaserStartedAt != null && state.teaserDurationMs > 0 && state.teaserPeak > 0) {
+    const t = serverNow - state.teaserStartedAt;
+    const fade = Math.max(1, state.teaserFadeMs);
+    if (t <= 0 || t >= state.teaserDurationMs) return state.signal;
+    let envelope = state.teaserPeak;
+    if (t < fade) envelope = state.teaserPeak * smoothstep(t / fade);
+    else if (t > state.teaserDurationMs - fade) {
+      envelope = state.teaserPeak * smoothstep((state.teaserDurationMs - t) / fade);
+    }
+    return Math.min(48, envelope);
   }
-  if (signal >= 80) {
-    return { label: "MYCKET NÄRA!", detail: "Han är precis utanför!", band: "very-near" };
+
+  return state.signal;
+}
+
+export function statusFor(active: boolean, teaser: boolean, signal: number): StatusCopy {
+  if (active && signal >= 100) {
+    return { label: "SANTA IS HERE!", detail: "Merry Christmas — he's at the door!", band: "here" };
   }
-  if (signal >= 55) {
-    return { label: "NÄRA!", detail: "Hör du bjällrorna?", band: "near" };
+  if (active && signal >= 80) {
+    return { label: "VERY CLOSE", detail: "He's just outside!", band: "very-near" };
   }
-  if (signal >= 25) {
-    return { label: "NÄRMAR SIG", detail: "Slädsignal registrerad", band: "approaching" };
+  if (active && signal >= 55) {
+    return { label: "NEARBY", detail: "Can you hear the sleigh bells?", band: "near" };
   }
-  return { label: "SVAG SIGNAL", detail: "Spår långt borta i norr", band: "weak" };
+  if (active && signal >= 25) {
+    return { label: "NEARBY", detail: "Sleigh signal locked in", band: "approaching" };
+  }
+  if (active && signal >= 10) {
+    return { label: "FAINT SIGNAL", detail: "A distant trace from the north", band: "weak" };
+  }
+  if (teaser && signal >= 32) {
+    return { label: "NEARBY?", detail: "Was that Santa on the scope?", band: "approaching" };
+  }
+  if (teaser && signal >= 12) {
+    return { label: "FAINT SIGNAL", detail: "Something just flickered in the north", band: "weak" };
+  }
+  return { label: "SCANNING...", detail: "Listening for Santa's sleigh", band: "standby" };
 }
 
 export function formatClock(ms: number): string {

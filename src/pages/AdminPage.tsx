@@ -30,7 +30,7 @@ export function AdminPage() {
     }
     if (res.status === 503) {
       const body = (await res.json()) as { error?: string };
-      setError(body.error || "Admin är inte konfigurerad.");
+      setError(body.error || "Admin is not configured.");
       setAuthed(false);
       return;
     }
@@ -53,7 +53,7 @@ export function AdminPage() {
         }
         if (session.authenticated) await refresh();
       } catch {
-        setError("Nätverksfel");
+        setError("Network error");
       }
     })();
   }, [refresh]);
@@ -72,7 +72,7 @@ export function AdminPage() {
     return interpolateSignal(status, now, status.serverTime - now);
   }, [status, now]);
 
-  const copy = statusFor(Boolean(status?.active), liveSignal);
+  const copy = statusFor(Boolean(status?.active), Boolean(status?.teaser) || (!status?.active && liveSignal >= 12), liveSignal);
 
   const onLogin = async (e: FormEvent) => {
     e.preventDefault();
@@ -87,13 +87,13 @@ export function AdminPage() {
       });
       const body = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setError(body.error || "Kunde inte logga in");
+        setError(body.error || "Could not sign in");
         return;
       }
       setPassword("");
       await refresh();
     } catch {
-      setError("Nätverksfel");
+      setError("Network error");
     } finally {
       setBusy(false);
     }
@@ -136,11 +136,11 @@ export function AdminPage() {
     return (
       <div className="admin-shell">
         <form className="admin-card" onSubmit={(e) => void onLogin(e)}>
-          <p className="eyebrow">NORDPOLEN LAB</p>
-          <h1>Föräldrapanel</h1>
-          <p className="admin-lead">Tomteradarn · MODELL NP-2026</p>
+          <p className="eyebrow">NORTH POLE LAB</p>
+          <h1>Admin Login</h1>
+          <p className="admin-lead">Santa Radar · MODEL NP-2026</p>
           <label className="admin-label" htmlFor="password">
-            Lösenord
+            Password
           </label>
           <input
             id="password"
@@ -153,7 +153,7 @@ export function AdminPage() {
           />
           {error && <p className="admin-error">{error}</p>}
           <button className="hw-btn admin-submit" type="submit" disabled={busy}>
-            Logga in
+            Sign In
           </button>
         </form>
       </div>
@@ -163,46 +163,53 @@ export function AdminPage() {
   const elapsed =
     status?.active && status.startedAt != null ? Math.max(0, now + (status.serverTime - now) - status.startedAt) : 0;
   const remaining = status?.active ? Math.max(0, (status.durationMs ?? 0) - elapsed) : 0;
+  const modeLabel = status?.active ? "ACTIVE RAMP" : "Standby · Teaser blips active";
+  const idleHint = status?.teaser
+    ? "Idle — occasional teaser blip right now"
+    : "Idle — next teaser soon";
 
   return (
     <div className="admin-shell">
       <div className="admin-panel">
         <header className="admin-top">
           <div>
-            <p className="eyebrow">NORDPOLEN LAB</p>
-            <h1>Föräldrapanel</h1>
+            <p className="eyebrow">NORTH POLE LAB</p>
+            <h1>Admin Panel</h1>
           </div>
           <button type="button" className="text-btn" onClick={() => void logout()}>
-            Logga ut
+            Sign Out
           </button>
         </header>
 
+        <p className={`mode-pill ${status?.active ? "live" : ""}`}>{modeLabel}</p>
+        {!status?.active && <p className="idle-hint">{idleHint}</p>}
+
         <section className="preview-card">
-          <p className="preview-kicker">Barnens skärm just nu</p>
+          <p className="preview-kicker">Kids' screen right now</p>
           <div className="preview-radar">
-            <RadarScope signal={status?.active ? liveSignal : 0} active={Boolean(status?.active)} />
+            <RadarScope signal={liveSignal} active={Boolean(status?.active)} teaser={Boolean(status?.teaser)} />
           </div>
-          <p className="preview-pct">{Math.round(status?.active ? liveSignal : 0)}%</p>
+          <p className="preview-pct">{Math.round(liveSignal)}%</p>
           <p className="status-label compact">{copy.label}</p>
           <p className="status-detail">{copy.detail}</p>
           <dl className="preview-stats">
             <div>
-              <dt>Förfluten</dt>
+              <dt>Elapsed</dt>
               <dd>{status?.active ? formatClock(elapsed) : "0:00"}</dd>
             </div>
             <div>
-              <dt>Kvar</dt>
-              <dd>{status?.active ? (remaining <= 0 ? "HÅLLER" : formatClock(remaining)) : "—"}</dd>
+              <dt>Left</dt>
+              <dd>{status?.active ? (remaining <= 0 ? "HOLDING" : formatClock(remaining)) : "—"}</dd>
             </div>
             <div>
-              <dt>Enheter</dt>
+              <dt>Connected devices</dt>
               <dd>{status?.connected ?? 0}</dd>
             </div>
           </dl>
         </section>
 
         <section className="admin-controls">
-          <p className="admin-label">Varaktighet innan start</p>
+          <p className="admin-label">Ramp duration</p>
           <div className="preset-row">
             {PRESETS.map((p) => (
               <button
@@ -217,10 +224,10 @@ export function AdminPage() {
             ))}
           </div>
           <button type="button" className="hw-btn start-btn" onClick={() => void start()} disabled={busy || Boolean(status?.active)}>
-            Starta
+            Start
           </button>
           <button type="button" className="hw-btn stop-btn" onClick={() => void stop()} disabled={busy || !status?.active}>
-            Stoppa
+            Stop
           </button>
         </section>
       </div>

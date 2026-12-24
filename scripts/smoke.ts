@@ -2,7 +2,9 @@ import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { computeSignal, easeIn } from "../server/signal.ts";
+import { labelFor } from "../server/copy.ts";
+import { computeSignal, easeIn, toLiveState } from "../server/signal.ts";
+import { idleSignal, TeaserEngine } from "../server/teaser.ts";
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -22,7 +24,7 @@ async function waitFor(url: string, tries = 40) {
     }
     await sleep(150);
   }
-  throw new Error(`Server startade inte: ${url}`);
+  throw new Error(`Server did not start: ${url}`);
 }
 
 function cookieFrom(res: Response): string {
@@ -32,8 +34,7 @@ function cookieFrom(res: Response): string {
 }
 
 async function main() {
-  // Unit: ramp math
-  assert(computeSignal({ active: false, startedAt: Date.now(), durationMs: 60_000, updatedAt: 0 }) === 0, "inactive => 0");
+  assert(computeSignal({ active: false, startedAt: Date.now(), durationMs: 60_000, updatedAt: 0 }) === 0, "inactive ramp => 0");
   const started = 1_000_000;
   const mid = computeSignal({ active: true, startedAt: started, durationMs: 10_000, updatedAt: started }, started + 5_000);
   assert(mid > 0 && mid < 100, `mid ramp should be between 0 and 100, got ${mid}`);
@@ -42,7 +43,48 @@ async function main() {
   assert(done === 100, `completed ramp holds 100, got ${done}`);
   assert(easeIn(0) === 0 && easeIn(1) === 1, "ease endpoints");
 
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "tomte-"));
+  const idle = idleSignal(1_700_000);
+  assert(idle >= 0 && idle <= 10, `idle scanning stays in 0-10, got ${idle}`);
+  assert(labelFor(false, false, idle) === "SCANNING...", "idle label");
+  assert(labelFor(false, true, 24) === "FAINT SIGNAL", "teaser faint");
+  assert(labelFor(false, true, 36) === "NEARBY?", "teaser nearby?");
+  assert(labelFor(true, false, 90) === "VERY CLOSE", "ramp very close");
+  assert(labelFor(true, false, 100) === "SANTA IS HERE!", "here label");
+
+  let n = 0;
+  const rng = () => {
+    n += 1;
+    return n % 2 === 0 ? 0.2 : 0.8;
+  };
+  const engine = new TeaserEngine(
+    { idleMinMs: 100, idleMaxMs: 100, pulseMinMs: 800, pulseMaxMs: 800, peakMin: 40, peakMax: 40 },
+    1_000,
+    rng,
+  );
+  const quiet = engine.snapshot(1_050);
+  assert(quiet.teaser === false, "starts quiet");
+  assert(quiet.signal <= 10, "quiet signal");
+  const pulsed = engine.snapshot(1_100);
+  assert(pulsed.teaserStartedAt === 1_100, "pulse starts after idle");
+  const peak = engine.snapshot(1_100 + 400);
+  assert(peak.signal > 20 && peak.signal <= 48, `teaser peak in range, got ${peak.signal}`);
+  assert(peak.teaser === true, "teaser flag during pulse");
+  const after = engine.snapshot(1_100 + 900);
+  assert(after.teaser === false, "pulse ends");
+  engine.cancel(3_000);
+  const cancelled = engine.snapshot(3_010);
+  assert(cancelled.teaser === false, "cancel drops teaser");
+
+  const live = toLiveState(
+    { active: false, startedAt: null, durationMs: 60_000, updatedAt: 0 },
+    2,
+    5_000,
+    peak,
+  );
+  assert(live.active === false && live.teaser === true, "live teaser state");
+  assert(live.label === "FAINT SIGNAL" || live.label === "NEARBY?", `live teaser label ${live.label}`);
+
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "santa-"));
   const port = 3456;
   const env = {
     ...process.env,
@@ -51,6 +93,10 @@ async function main() {
     NODE_ENV: "production",
     ADMIN_PASSWORD: "smoke-test-password",
     SESSION_SECRET: "smoke-test-session-secret-value",
+    TEASER_IDLE_MIN_MS: "200",
+    TEASER_IDLE_MAX_MS: "250",
+    TEASER_PULSE_MIN_MS: "1200",
+    TEASER_PULSE_MAX_MS: "1400",
   };
 
   const child: ChildProcess = spawn(process.execPath, ["--import", "tsx", "server/index.ts"], {
@@ -72,14 +118,34 @@ async function main() {
 
     const health = await fetch(`${base}/api/health`);
     assert(health.ok, "health ok");
-    const healthBody = (await health.json()) as { ok: boolean };
+    const healthBody = (await health.json()) as { ok: boolean; service?: string };
     assert(healthBody.ok === true, "health body");
+    assert(healthBody.service === "santa-radar", "health service");
     assert(health.headers.get("x-content-type-options") === "nosniff", "nosniff");
     assert(health.headers.get("x-frame-options") === "DENY", "frame deny");
     assert(health.headers.get("referrer-policy") === "no-referrer", "referrer");
 
-    const state0 = (await (await fetch(`${base}/api/state`)).json()) as { active: boolean; signal: number };
-    assert(state0.active === false && state0.signal === 0, "initial standby");
+    const state0 = (await (await fetch(`${base}/api/state`)).json()) as {
+      active: boolean;
+      teaser: boolean;
+      signal: number;
+      label: string;
+    };
+    assert(state0.active === false, "initial inactive");
+    assert(state0.signal <= 10, `initial scanning signal, got ${state0.signal}`);
+
+    let sawTeaser = false;
+    for (let i = 0; i < 30; i++) {
+      const s = (await (await fetch(`${base}/api/state`)).json()) as { teaser: boolean; signal: number; active: boolean };
+      if (s.teaser) {
+        sawTeaser = true;
+        assert(s.active === false, "teaser is not the real ramp");
+        assert(s.signal <= 48, `teaser never exceeds 48, got ${s.signal}`);
+        break;
+      }
+      await sleep(80);
+    }
+    assert(sawTeaser, "ambient teaser pulse appears");
 
     const unauth = await fetch(`${base}/api/admin/start`, {
       method: "POST",
@@ -91,9 +157,11 @@ async function main() {
     const badLogin = await fetch(`${base}/api/admin/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: "fel" }),
+      body: JSON.stringify({ password: "wrong" }),
     });
     assert(badLogin.status === 401, "bad login 401");
+    const badBody = (await badLogin.json()) as { error?: string };
+    assert(badBody.error === "Wrong password", "english login error");
 
     const login = await fetch(`${base}/api/admin/login`, {
       method: "POST",
@@ -102,9 +170,16 @@ async function main() {
     });
     assert(login.ok, `login ok, got ${login.status}`);
     const cookie = cookieFrom(login);
-    assert(cookie.startsWith("tomte_admin="), `session cookie, got ${cookie}`);
+    assert(cookie.startsWith("santa_admin="), `session cookie, got ${cookie}`);
     assert((login.headers.get("set-cookie") || "").toLowerCase().includes("httponly"), "HttpOnly");
     assert((login.headers.get("set-cookie") || "").toLowerCase().includes("samesite=lax"), "SameSite=Lax");
+    const secureLogin = await fetch(`${base}/api/admin/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Forwarded-Proto": "https" },
+      body: JSON.stringify({ password: "smoke-test-password" }),
+    });
+    assert(secureLogin.ok, "https login ok");
+    assert((secureLogin.headers.get("set-cookie") || "").toLowerCase().includes("secure"), "Secure cookie on https");
 
     const start = await fetch(`${base}/api/admin/start`, {
       method: "POST",
@@ -112,8 +187,9 @@ async function main() {
       body: JSON.stringify({ durationMs: 30_000 }),
     });
     assert(start.ok, "start ok");
-    const startedState = (await start.json()) as { active: boolean; signal: number };
+    const startedState = (await start.json()) as { active: boolean; teaser: boolean; signal: number };
     assert(startedState.active === true, "active after start");
+    assert(startedState.teaser === false, "start cancels teaser");
 
     await sleep(1200);
     const later = (await (await fetch(`${base}/api/state`)).json()) as { active: boolean; signal: number };
@@ -132,11 +208,13 @@ async function main() {
 
     const stop = await fetch(`${base}/api/admin/stop`, { method: "POST", headers: { Cookie: cookie } });
     assert(stop.ok, "stop ok");
-    const stopped = (await stop.json()) as { active: boolean; signal: number };
-    assert(stopped.active === false && stopped.signal === 0, "stop resets to 0");
+    const stopped = (await stop.json()) as { active: boolean; teaser: boolean; signal: number };
+    assert(stopped.active === false, "stop clears active");
+    assert(stopped.signal <= 10, `stop returns to scanning, got ${stopped.signal}`);
 
-    const after = (await (await fetch(`${base}/api/state`)).json()) as { active: boolean; signal: number };
-    assert(after.active === false && after.signal === 0, "state reset");
+    const afterStop = (await (await fetch(`${base}/api/state`)).json()) as { active: boolean; signal: number };
+    assert(afterStop.active === false, "state inactive after stop");
+    assert(afterStop.signal <= 48, "post-stop signal stays in teaser range");
 
     console.log("smoke ok");
   } catch (err) {
