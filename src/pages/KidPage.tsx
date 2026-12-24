@@ -59,8 +59,11 @@ export function KidPage() {
     };
   }, []);
 
+  const upperScaleAlert = signal >= 65;
+
   return (
-    <div className={`kid-shell band-${status.band}`}>
+    <div className={`kid-shell band-${status.band}${upperScaleAlert ? " upper-alert" : ""}`}>
+      {upperScaleAlert && <div className="screen-alert-flash" aria-hidden="true" />}
       <Snowfall />
       <div className="starlight" aria-hidden="true" />
       <header className="kid-header">

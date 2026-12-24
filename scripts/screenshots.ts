@@ -36,6 +36,17 @@ async function pauseHumanWorldBlink(page: Page) {
   });
 }
 
+async function pauseScreenAlertAtPeak(page: Page) {
+  await page.evaluate(() => {
+    const el = document.querySelector(".screen-alert-flash");
+    if (!el) throw new Error("screen alert flash missing");
+    for (const anim of el.getAnimations()) {
+      anim.currentTime = 450;
+      anim.pause();
+    }
+  });
+}
+
 async function assertPreviewCentered(page: Page) {
   const card = await page.locator(".preview-card").boundingBox();
   const pill = await page.locator(".preview-location").boundingBox();
@@ -169,6 +180,7 @@ async function main() {
     await mobile.waitForSelector("text=Far (0–19%)");
     await mobile.waitForSelector("text=Closer (0–45%)");
     await mobile.waitForSelector("text=High (30–60%)");
+    await mobile.waitForSelector("text=Extra High (50–80%)");
     await mobile.waitForSelector("text=Alerts still fire only on real START (>20%)");
     await mobile.waitForSelector("text=Alerts:");
     await mobile.waitForSelector("text=Send Test Alert");
@@ -237,11 +249,11 @@ async function main() {
     await mobile.click('button.preset:has-text("High (30–60%)")');
     await mobile.waitForSelector("text=Standby · High (30–60%)");
     await mobile.waitForSelector('button.preset.selected:has-text("High (30–60%)")');
-    const highButtons = await mobile.locator(".preset-row.three .preset").count();
-    if (highButtons !== 3) throw new Error(`expected 3 standby buttons, got ${highButtons}`);
+    const highButtons = await mobile.locator(".preset-row.four .preset").count();
+    if (highButtons !== 4) throw new Error(`expected 4 standby buttons, got ${highButtons}`);
     const highLayout = await mobile.evaluate(() => {
-      const row = document.querySelector(".preset-row.three");
-      if (!row) return { ok: false, reason: "missing three-column standby row" };
+      const row = document.querySelector(".preset-row.four");
+      if (!row) return { ok: false, reason: "missing four-button standby grid" };
       const buttons = [...row.querySelectorAll("button.preset")].map((btn) => {
         const box = btn.getBoundingClientRect();
         return {
@@ -292,9 +304,16 @@ async function main() {
     if (!kidHighReady) throw new Error("high mode did not enter 30-60% for kid screenshot");
     await sleep(250);
     const kidHighText = await kidHigh.locator("body").innerText();
-    if (kidHighText.includes("High (30") || kidHighText.includes("Closer") || kidHighText.includes("Far (0")) {
+    if (
+      kidHighText.includes("High (30") ||
+      kidHighText.includes("Extra High") ||
+      kidHighText.includes("Closer") ||
+      kidHighText.includes("Far (0")
+    ) {
       throw new Error("kid screen must not reveal standby teaser mode");
     }
+    const highFlash = await kidHigh.locator(".screen-alert-flash").count();
+    if (highFlash) throw new Error("high standby must not flash the kids screen");
     const kidPct = await kidHigh.locator(".meter-head strong").innerText();
     const kidPctValue = Number(kidPct.replace("%", ""));
     if (!(kidPctValue >= 30 && kidPctValue <= 60)) {
@@ -304,6 +323,126 @@ async function main() {
     await assertClean(kidHigh, "kid-high");
     await kidHigh.screenshot({ path: path.join(ARTIFACTS, "kid-high-standby-390.png") });
     await kidHigh.close();
+
+    await mobile.click('button.preset:has-text("Extra High (50–80%)")');
+    await mobile.waitForSelector("text=Standby · Extra High (50–80%)");
+    await mobile.waitForSelector('button.preset.selected:has-text("Extra High (50–80%)")');
+    const extraLayout = await mobile.evaluate(() => {
+      const row = document.querySelector(".preset-row.four");
+      if (!row) return { ok: false, reason: "missing four-button standby grid" };
+      const buttons = [...row.querySelectorAll("button.preset")].map((btn) => {
+        const box = btn.getBoundingClientRect();
+        return {
+          text: (btn.textContent || "").trim(),
+          width: box.width,
+          height: box.height,
+          left: box.left,
+          right: box.right,
+          top: box.top,
+          overflow: btn.scrollWidth > btn.clientWidth + 1,
+        };
+      });
+      const tops = [...new Set(buttons.map((btn) => Math.round(btn.top)))];
+      return { ok: true, buttons, tops, rowWidth: row.getBoundingClientRect().width };
+    });
+    if (!extraLayout.ok) throw new Error(extraLayout.reason);
+    if ((extraLayout.buttons ?? []).length !== 4) {
+      throw new Error(`expected 4 extra-high standby buttons, got ${(extraLayout.buttons ?? []).length}`);
+    }
+    if ((extraLayout.tops ?? []).length !== 2) {
+      throw new Error(`standby pills should form a 2x2 grid, tops=${JSON.stringify(extraLayout.tops)}`);
+    }
+    for (const btn of extraLayout.buttons ?? []) {
+      if (btn.height < 44) throw new Error(`standby button too short: ${JSON.stringify(btn)}`);
+      if (btn.overflow) throw new Error(`standby button clipped: ${JSON.stringify(btn)}`);
+      if (btn.left < 0 || btn.right > 390) throw new Error(`standby button offscreen: ${JSON.stringify(btn)}`);
+    }
+    const adminFlash = await mobile.locator(".screen-alert-flash").count();
+    if (adminFlash) throw new Error("admin screen must not use the full-viewport kids flash");
+    let extraReady = false;
+    for (let i = 0; i < 50; i++) {
+      const state = (await (await fetch(`${BASE}/api/state`)).json()) as { signal: number; active: boolean };
+      if (!state.active && state.signal >= 50 && state.signal <= 80) {
+        extraReady = true;
+        break;
+      }
+      await sleep(120);
+    }
+    if (!extraReady) throw new Error("extra_high mode did not enter 50-80% for admin screenshot");
+    await sleep(200);
+    await assertClean(mobile, "admin-extra-high");
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "admin-extra-high-standby-390.png") });
+
+    const kidExtra = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    attach(kidExtra);
+    await kidExtra.goto(`${BASE}/`, { waitUntil: "load" });
+    await kidExtra.waitForSelector("text=HUMAN WORLD");
+    await pauseHumanWorldBlink(kidExtra);
+    let kidLowPct = 0;
+    let kidExtraLow = false;
+    for (let i = 0; i < 90; i++) {
+      const state = (await (await fetch(`${BASE}/api/state`)).json()) as { signal: number; active: boolean };
+      kidLowPct = Number((await kidExtra.locator(".meter-head strong").innerText()).replace("%", ""));
+      if (!state.active && state.signal >= 50 && state.signal <= 64 && kidLowPct >= 50 && kidLowPct <= 64) {
+        kidExtraLow = true;
+        break;
+      }
+      await sleep(120);
+    }
+    if (!kidExtraLow) throw new Error("extra_high did not enter 50-64% for the lower-scale kid screenshot");
+    const kidExtraLowText = await kidExtra.locator("body").innerText();
+    if (
+      kidExtraLowText.includes("Extra High") ||
+      kidExtraLowText.includes("High (30") ||
+      kidExtraLowText.includes("Closer") ||
+      kidExtraLowText.includes("Far (0")
+    ) {
+      throw new Error("kid screen must not reveal extra_high standby mode");
+    }
+    const lowFlash = await kidExtra.locator(".screen-alert-flash").count();
+    if (lowFlash) throw new Error("kids screen must not flash while extra_high is 50-64%");
+    await kidExtra.waitForSelector("text=Notify Me");
+    await assertClean(kidExtra, "kid-extra-high-lower");
+    await kidExtra.screenshot({ path: path.join(ARTIFACTS, "kid-extra-high-lower-390.png") });
+
+    let kidHighPct = 0;
+    let kidExtraHigh = false;
+    for (let i = 0; i < 90; i++) {
+      const state = (await (await fetch(`${BASE}/api/state`)).json()) as { signal: number; active: boolean };
+      kidHighPct = Number((await kidExtra.locator(".meter-head strong").innerText()).replace("%", ""));
+      const flashCount = await kidExtra.locator(".screen-alert-flash").count();
+      if (!state.active && state.signal >= 65 && state.signal <= 80 && kidHighPct >= 65 && kidHighPct <= 80 && flashCount) {
+        kidExtraHigh = true;
+        break;
+      }
+      await sleep(120);
+    }
+    if (!kidExtraHigh) throw new Error("extra_high did not enter 65-80% for the upper-scale kid screenshot");
+    await kidExtra.waitForSelector(".screen-alert-flash");
+    await pauseScreenAlertAtPeak(kidExtra);
+    const flashPeak = await kidExtra.evaluate(() => {
+      const el = document.querySelector(".screen-alert-flash");
+      if (!el) return { ok: false, reason: "flash overlay missing" };
+      const style = getComputedStyle(el);
+      return {
+        ok: true,
+        opacity: Number(style.opacity),
+        position: style.position,
+        pointerEvents: style.pointerEvents,
+        inset: `${style.top} ${style.right} ${style.bottom} ${style.left}`,
+      };
+    });
+    if (!flashPeak.ok) throw new Error(flashPeak.reason);
+    if (flashPeak.position !== "fixed") throw new Error(`flash overlay must be position:fixed, got ${flashPeak.position}`);
+    if (flashPeak.pointerEvents !== "none") {
+      throw new Error(`flash overlay must ignore pointer events, got ${flashPeak.pointerEvents}`);
+    }
+    if ((flashPeak.opacity ?? 0) < 0.85) {
+      throw new Error(`flash overlay should be near peak opacity, got ${flashPeak.opacity}`);
+    }
+    await assertClean(kidExtra, "kid-extra-high-flash");
+    await kidExtra.screenshot({ path: path.join(ARTIFACTS, "kid-extra-high-flash-390.png") });
+    await kidExtra.close();
 
     await mobile.click('button.preset:has-text("Far (0–19%)")');
     await mobile.waitForSelector("text=Standby · Far (0–19%)");

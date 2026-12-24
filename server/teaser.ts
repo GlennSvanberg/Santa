@@ -1,4 +1,4 @@
-export type TeaserMode = "far" | "close" | "high";
+export type TeaserMode = "far" | "close" | "high" | "extra_high";
 
 export type TeaserConfig = {
   idleMinMs: number;
@@ -46,6 +46,12 @@ export const CLOSE_DEFAULTS: TeaserConfig = {
 
 export const HIGH_FLOOR = 30;
 export const HIGH_CEILING = 60;
+export const EXTRA_HIGH_FLOOR = 50;
+export const EXTRA_HIGH_CEILING = 80;
+
+export function isContinuousStandby(mode: TeaserMode): boolean {
+  return mode === "high" || mode === "extra_high";
+}
 
 function envNumber(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -86,9 +92,14 @@ function clampHigh(value: number): number {
   return Math.min(HIGH_CEILING, Math.max(HIGH_FLOOR, Math.round(value * 10) / 10));
 }
 
+function clampExtraHigh(value: number): number {
+  return Math.min(EXTRA_HIGH_CEILING, Math.max(EXTRA_HIGH_FLOOR, Math.round(value * 10) / 10));
+}
+
 /** Quiet scanning wobbles gently near 0% between teaser blips. */
 export function idleSignal(now: number, mode: TeaserMode = "far"): number {
   if (mode === "high") return highStandbySignal(now);
+  if (mode === "extra_high") return extraHighStandbySignal(now);
   const wobble = 0.5 + 0.5 * Math.sin(now / 1700);
   const amplitude = mode === "close" ? 7.6 : 2.8;
   return Math.round(wobble * amplitude * 10) / 10;
@@ -116,6 +127,14 @@ export function highStandbySignal(now: number, origin = 0): number {
   const surgePeak = 54 + drift * 5;
   value += surge * Math.max(0, surgePeak - value);
   return clampHigh(value);
+}
+
+/**
+ * Continuous extra-high standby: the same organic high-standby breathing,
+ * remapped so the signal stays strictly inside 50–80%.
+ */
+export function extraHighStandbySignal(now: number, origin = 0): number {
+  return clampExtraHigh(EXTRA_HIGH_FLOOR + (highStandbySignal(now, origin) - HIGH_FLOOR));
 }
 
 export function pulseEnvelope(pulse: Pulse, now: number): number {
@@ -155,7 +174,7 @@ export class TeaserEngine {
   }
 
   setMode(mode: TeaserMode, now = Date.now()) {
-    if (mode !== "far" && mode !== "close" && mode !== "high") return;
+    if (mode !== "far" && mode !== "close" && mode !== "high" && mode !== "extra_high") return;
     const previous = this.mode;
     this.mode = mode;
     if (!this.overrideConfig) {
@@ -166,7 +185,7 @@ export class TeaserEngine {
       this.config = this.overrideConfig;
     }
     this.pulse = null;
-    if (mode === "high") {
+    if (isContinuousStandby(mode)) {
       this.highOrigin = now;
       return;
     }
@@ -179,7 +198,7 @@ export class TeaserEngine {
 
   cancel(now = Date.now()) {
     this.pulse = null;
-    if (this.mode === "high") {
+    if (isContinuousStandby(this.mode)) {
       this.highOrigin = now;
       return;
     }
@@ -187,10 +206,13 @@ export class TeaserEngine {
   }
 
   snapshot(now = Date.now()): TeaserSnapshot {
-    if (this.mode === "high") {
+    if (isContinuousStandby(this.mode)) {
       return {
         teaser: true,
-        signal: highStandbySignal(now, this.highOrigin),
+        signal:
+          this.mode === "extra_high"
+            ? extraHighStandbySignal(now, this.highOrigin)
+            : highStandbySignal(now, this.highOrigin),
         teaserStartedAt: null,
         teaserDurationMs: 0,
         teaserPeak: 0,

@@ -11,7 +11,7 @@ const PRESETS = [
   { label: "180 s", ms: 180_000 },
 ];
 
-type TeaserMode = "far" | "close" | "high";
+type TeaserMode = "far" | "close" | "high" | "extra_high";
 
 type AdminStatus = LiveState & {
   updatedAt?: number;
@@ -24,6 +24,7 @@ const TEASER_MODES: Array<{ mode: TeaserMode; label: string }> = [
   { mode: "far", label: "Far (0–19%)" },
   { mode: "close", label: "Closer (0–45%)" },
   { mode: "high", label: "High (30–60%)" },
+  { mode: "extra_high", label: "Extra High (50–80%)" },
 ];
 
 const SANTA_LOCATIONS: Array<{ location: SantaLocation; label: string }> = [
@@ -42,7 +43,13 @@ export function AdminPage() {
   const [testBusy, setTestBusy] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
   const teaserMode: TeaserMode =
-    status?.teaserMode === "high" ? "high" : status?.teaserMode === "close" ? "close" : "far";
+    status?.teaserMode === "extra_high"
+      ? "extra_high"
+      : status?.teaserMode === "high"
+        ? "high"
+        : status?.teaserMode === "close"
+          ? "close"
+          : "far";
   const santaLocation: SantaLocation = status?.location === "human_world" ? "human_world" : "north_pole";
 
   const refresh = useCallback(async () => {
@@ -254,17 +261,22 @@ export function AdminPage() {
   const remaining = status?.active ? Math.max(0, (status.durationMs ?? 0) - elapsed) : 0;
   const modeLabel = status?.active
     ? "ACTIVE RAMP"
-    : teaserMode === "high"
-      ? "Standby · High (30–60%)"
-      : teaserMode === "close"
-        ? "Standby · Closer (0–45%)"
-        : "Standby · Far (0–19%)";
+    : teaserMode === "extra_high"
+      ? "Standby · Extra High (50–80%)"
+      : teaserMode === "high"
+        ? "Standby · High (30–60%)"
+        : teaserMode === "close"
+          ? "Standby · Closer (0–45%)"
+          : "Standby · Far (0–19%)";
   const idleHint =
-    teaserMode === "high"
-      ? "Idle — high standby signal"
-      : status?.teaser
-        ? "Idle — occasional teaser blip right now"
-        : "Idle — next teaser soon";
+    teaserMode === "extra_high"
+      ? "Idle — extra high standby signal"
+      : teaserMode === "high"
+        ? "Idle — high standby signal"
+        : status?.teaser
+          ? "Idle — occasional teaser blip right now"
+          : "Idle — next teaser soon";
+  const previewAlert = liveSignal >= 65;
 
   return (
     <div className="admin-shell">
@@ -282,7 +294,7 @@ export function AdminPage() {
         <p className={`mode-pill ${status?.active ? "live" : ""}`}>{modeLabel}</p>
         {!status?.active && <p className="idle-hint">{idleHint}</p>}
 
-        <section className="preview-card">
+        <section className={`preview-card ${previewAlert ? "alert-upper" : ""}`}>
           <p className="preview-kicker">Kids' screen right now</p>
           {status && <SantaLocationPill location={status.location} className="preview-location" />}
           <div className="preview-radar">
@@ -333,7 +345,7 @@ export function AdminPage() {
             ))}
           </div>
           <p className="admin-label ramp-label">Standby signal</p>
-          <div className="preset-row three">
+          <div className="preset-row four">
             {TEASER_MODES.map((option) => (
               <button
                 key={option.mode}

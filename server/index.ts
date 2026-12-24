@@ -252,7 +252,7 @@ app.get("/api/admin/status", requireAdmin, (_req, res) => {
 app.post("/api/admin/teaser-mode", requireAdmin, (req, res) => {
   const mode = normalizeTeaserMode(req.body?.mode);
   if (!mode) {
-    res.status(400).json({ error: "Mode must be far, close, or high" });
+    res.status(400).json({ error: "Mode must be far, close, high, or extra_high" });
     return;
   }
   db.setTeaserMode(mode);
