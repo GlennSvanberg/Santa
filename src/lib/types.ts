@@ -1,5 +1,7 @@
 export type RadarPhase = "scanning" | "teaser" | "ramp" | "hold";
 
+export type SantaLocation = "north_pole" | "human_world";
+
 export type LiveState = {
   active: boolean;
   teaser: boolean;
@@ -17,6 +19,7 @@ export type LiveState = {
   teaserPeak: number;
   teaserFadeMs: number;
   nextTeaserAt: number | null;
+  location: SantaLocation;
 };
 
 export type StatusCopy = {

@@ -155,6 +155,54 @@ input {
   font-size: 12px;
 }
 
+.santa-location {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  margin: 8px 0 0;
+  padding: 5px 13px;
+  border-radius: 999px;
+  font-family: "Share Tech Mono", ui-monospace, monospace;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  line-height: 1.2;
+}
+
+.santa-location.north-pole {
+  border: 1px solid rgba(244, 201, 93, 0.38);
+  background: rgba(36, 10, 14, 0.82);
+  color: #e6d4b0;
+}
+
+.santa-location.human-world {
+  border: 1px solid rgba(255, 196, 110, 0.55);
+  background: linear-gradient(135deg, rgba(58, 14, 18, 0.95), rgba(44, 11, 18, 0.92));
+  color: #ffe9a8;
+  box-shadow:
+    0 0 14px rgba(230, 57, 70, 0.28),
+    0 0 10px rgba(244, 201, 93, 0.18);
+}
+
+.santa-location-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.9;
+  flex-shrink: 0;
+}
+
+.santa-location.human-world .santa-location-dot {
+  box-shadow: 0 0 7px rgba(255, 233, 168, 0.85);
+}
+
+.preview-location {
+  align-self: center;
+  width: fit-content;
+  margin: 0 auto 8px;
+}
+
 .kid-main {
   width: min(100%, 420px);
   display: flex;
@@ -739,6 +787,10 @@ input {
 @media (min-width: 900px) {
   .kid-shell {
     padding-top: 16px;
+  }
+
+  .kid-header .santa-location {
+    margin-bottom: 12px;
   }
 
   .kid-main {

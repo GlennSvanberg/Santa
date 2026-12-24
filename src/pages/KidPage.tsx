@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { NotifyToggle } from "../components/NotifyToggle";
 import { RadarScope } from "../components/RadarScope";
+import { SantaLocationPill } from "../components/SantaLocationPill";
 import { SignalMeter } from "../components/SignalMeter";
 import { Snowfall } from "../components/Snowfall";
 import { useLiveState } from "../hooks/useLiveState";
@@ -66,6 +67,7 @@ export function KidPage() {
         <p className="eyebrow">NORTH POLE LAB</p>
         <h1>SANTA RADAR</h1>
         <p className="model">MODEL NP-2026 • ACTIVE</p>
+        <SantaLocationPill location={server.location} />
       </header>
 
       <main className="kid-main">

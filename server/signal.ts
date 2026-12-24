@@ -16,6 +16,14 @@ export function normalizeTeaserMode(value: unknown): TeaserMode | null {
   return null;
 }
 
+export type SantaLocation = "north_pole" | "human_world";
+
+/** Public kids-facing location — derived only from standby vs ramp and admin teaser mode. */
+export function deriveSantaLocation(active: boolean, teaserMode: TeaserMode = "far"): SantaLocation {
+  if (active) return "human_world";
+  return teaserMode === "close" ? "human_world" : "north_pole";
+}
+
 export type LiveState = {
   active: boolean;
   teaser: boolean;
@@ -33,6 +41,7 @@ export type LiveState = {
   teaserPeak: number;
   teaserFadeMs: number;
   nextTeaserAt: number | null;
+  location: SantaLocation;
 };
 
 /** Slight ease-in: early seconds stay suspenseful, the finish feels quicker. */
@@ -102,6 +111,7 @@ export function toLiveState(
     teaserPeak: active ? 0 : teaserSnap.teaserPeak,
     teaserFadeMs: active ? 0 : teaserSnap.teaserFadeMs,
     nextTeaserAt: active ? null : teaserSnap.nextTeaserAt,
+    location: deriveSantaLocation(active, row.teaserMode ?? "far"),
   };
 }
 
