@@ -198,7 +198,8 @@ input {
 }
 
 .preview-location {
-  display: flex;
+  align-self: center;
+  width: fit-content;
   margin: 0 auto 8px;
 }
 
@@ -786,6 +787,10 @@ input {
 @media (min-width: 900px) {
   .kid-shell {
     padding-top: 16px;
+  }
+
+  .kid-header .santa-location {
+    margin-bottom: 12px;
   }
 
   .kid-main {
