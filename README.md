@@ -55,8 +55,8 @@ If `ADMIN_PASSWORD` is missing in production, the kid screen still starts, but t
 
 ## How the signal works
 
-SQLite stores `active`, `started_at`, `duration_ms`, and `updated_at`. The live ramp is computed from `Date.now() - started_at`, so a restart mid-ramp restores the correct level. **Start** climbs over the chosen duration (30/60/120/180 s) and holds 100% until **Stop**. **Stop** returns every kid screen to always-on ambient teaser scanning.
+SQLite stores `active`, `started_at`, `duration_ms`, `teaser_mode`, and `updated_at`. The live ramp is computed from `Date.now() - started_at`, so a restart mid-ramp restores the correct level. **Start** climbs over the chosen duration (30/60/120/180 s) and holds 100% until **Stop**. **Stop** returns every kid screen to always-on ambient teaser scanning in the currently selected standby mode.
 
-While `active` is false, the server broadcasts a synchronized teaser cycle on `/api/stream`: mostly `SCANNING...` at 0–10%, then a brief distant blip that swells to about 11–19% (`FAINT SIGNAL` or `NEARBY?`) and fades. Teasers stay below 20% and never reach `VERY CLOSE` or `SANTA IS HERE!`.
+While `active` is false, the server broadcasts a synchronized teaser cycle on `/api/stream`. **Far (0–19%)** is the default calm scan: idle wobble near 0–2.8%, then a brief distant blip that swells to about 11–19% (`FAINT SIGNAL` or `NEARBY?`) and fades. **Closer (0–45%)** is the last-half-hour standby: livelier 0–8% idle and blips that peak between 18% and 45%. Kids never see which standby mode is selected. Teasers never send Web Push alerts and never reach `VERY CLOSE` or `SANTA IS HERE!`.
 
 When the real ramp is active and the signal first crosses 20%, Santa Radar sends one Web Push alert per `startedAt`. Kids can tap **Notify Me** above the footer, or add the PWA to the Home Screen on iPhone. HTTPS is required for lock-screen push.

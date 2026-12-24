@@ -1,12 +1,20 @@
 import { labelFor, phaseFor, type RadarPhase } from "./copy.js";
 import type { TeaserSnapshot } from "./teaser.js";
 
+export type TeaserMode = "far" | "close";
+
 export type TrackerRow = {
   active: boolean;
   startedAt: number | null;
   durationMs: number;
   updatedAt: number;
+  teaserMode?: TeaserMode;
 };
+
+export function normalizeTeaserMode(value: unknown): TeaserMode | null {
+  if (value === "far" || value === "close") return value;
+  return null;
+}
 
 export type LiveState = {
   active: boolean;

@@ -137,12 +137,63 @@ async function main() {
     await mobile.fill("#password", PASSWORD);
     await mobile.click("button[type=submit]");
     await mobile.waitForSelector("text=Start");
-    await mobile.waitForSelector("text=Standby · Teaser blips active");
+    await mobile.waitForSelector("text=Standby · Far (0–19%)");
+    await mobile.waitForSelector("text=Standby signal");
+    await mobile.waitForSelector("text=Far (0–19%)");
+    await mobile.waitForSelector("text=Closer (0–45%)");
+    await mobile.waitForSelector("text=Alerts still fire only on real START (>20%)");
     await mobile.waitForSelector("text=Alerts:");
     await mobile.waitForSelector("text=Send Test Alert");
     await assertClean(mobile, "admin-panel");
     await mobile.screenshot({ path: path.join(ARTIFACTS, "en-admin-panel-390.png") });
     await mobile.screenshot({ path: path.join(ARTIFACTS, "en-admin-push-390.png") });
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "admin-far-standby-390.png") });
+
+    await mobile.click('button.preset:has-text("Closer (0–45%)")');
+    await mobile.waitForSelector("text=Standby · Closer (0–45%)");
+    let closerBlip = false;
+    for (let i = 0; i < 160; i++) {
+      const state = (await (await fetch(`${BASE}/api/state`)).json()) as { teaser: boolean; signal: number };
+      if (state.teaser && state.signal >= 25 && state.signal <= 45) {
+        closerBlip = true;
+        break;
+      }
+      await sleep(150);
+    }
+    if (!closerBlip) throw new Error("closer mode did not produce a 25-45% blip for admin screenshot");
+    await sleep(200);
+    await assertClean(mobile, "admin-closer");
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "admin-closer-standby-390.png") });
+
+    const kidCloser = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    attach(kidCloser);
+    await kidCloser.goto(`${BASE}/`, { waitUntil: "load" });
+    let kidCloserBlip = false;
+    for (let i = 0; i < 160; i++) {
+      const state = (await (await fetch(`${BASE}/api/state`)).json()) as { teaser: boolean; signal: number; active: boolean };
+      if (!state.active && state.signal >= 30 && state.signal <= 45) {
+        kidCloserBlip = true;
+        break;
+      }
+      await sleep(150);
+    }
+    if (!kidCloserBlip) throw new Error("closer mode did not produce a 30-45% blip for kid screenshot");
+    await sleep(200);
+    const kidCloserText = await kidCloser.locator("body").innerText();
+    if (kidCloserText.includes("Closer") || kidCloserText.includes("Far (0")) {
+      throw new Error("kid screen must not reveal standby teaser mode");
+    }
+    await kidCloser.waitForSelector("text=Notify Me");
+    await assertClean(kidCloser, "kid-closer");
+    await kidCloser.screenshot({ path: path.join(ARTIFACTS, "kid-closer-blip-390.png") });
+    await kidCloser.close();
+
+    await mobile.click('button.preset:has-text("Far (0–19%)")');
+    await mobile.waitForSelector("text=Standby · Far (0–19%)");
+    await assertClean(mobile, "admin-far-again");
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "admin-far-selected-390.png") });
+    await mobile.click('button.preset:has-text("Closer (0–45%)")');
+    await mobile.waitForSelector("text=Standby · Closer (0–45%)");
 
     const login = await fetch(`${BASE}/api/admin/login`, {
       method: "POST",
