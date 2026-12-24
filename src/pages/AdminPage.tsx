@@ -10,7 +10,7 @@ const PRESETS = [
   { label: "180 s", ms: 180_000 },
 ];
 
-type AdminStatus = LiveState & { updatedAt?: number; setupError?: string | null };
+type AdminStatus = LiveState & { updatedAt?: number; setupError?: string | null; pushSubscribers?: number };
 
 export function AdminPage() {
   const [password, setPassword] = useState("");
@@ -20,6 +20,8 @@ export function AdminPage() {
   const [durationMs, setDurationMs] = useState(60_000);
   const [status, setStatus] = useState<AdminStatus | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [testBusy, setTestBusy] = useState(false);
+  const [testResult, setTestResult] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const res = await fetch("/api/admin/status", { credentials: "include", cache: "no-store" });
@@ -132,6 +134,30 @@ export function AdminPage() {
     setStatus(null);
   };
 
+  const sendTestAlert = async () => {
+    setTestBusy(true);
+    setTestResult(null);
+    try {
+      const res = await fetch("/api/admin/test-push", { method: "POST", credentials: "include" });
+      if (res.status === 401) {
+        setAuthed(false);
+        return;
+      }
+      const body = (await res.json()) as { sent?: number; error?: string };
+      if (!res.ok) {
+        setTestResult(body.error || "Could not send test alert");
+        return;
+      }
+      const n = body.sent ?? 0;
+      setTestResult(`Sent to ${n} device(s)`);
+      await refresh();
+    } catch {
+      setTestResult("Could not send test alert");
+    } finally {
+      setTestBusy(false);
+    }
+  };
+
   if (!authed) {
     return (
       <div className="admin-shell">
@@ -206,6 +232,16 @@ export function AdminPage() {
               <dd>{status?.connected ?? 0}</dd>
             </div>
           </dl>
+          <p className="alerts-line">Alerts: {status?.pushSubscribers ?? 0} device(s)</p>
+          <button
+            type="button"
+            className="test-alert-btn"
+            onClick={() => void sendTestAlert()}
+            disabled={testBusy || (status?.pushSubscribers ?? 0) === 0}
+          >
+            Send Test Alert
+          </button>
+          {testResult && <p className="alerts-result">{testResult}</p>}
         </section>
 
         <section className="admin-controls">

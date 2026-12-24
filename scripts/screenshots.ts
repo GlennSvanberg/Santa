@@ -100,8 +100,22 @@ async function main() {
     const sweep = await mobile.locator(".radar-sweep").count();
     if (!sweep) throw new Error("radar sweep missing");
     await mobile.waitForSelector("text=SCANNING...");
+    const soundOn = await mobile.locator("text=Sound On").count();
+    if (soundOn) throw new Error("Sound On button should be gone");
+    await mobile.waitForSelector("text=Notify Me");
+    const notifyBox = await mobile.locator(".notify-pill").boundingBox();
+    const radarBox = await mobile.locator(".radar-bezel").boundingBox();
+    const footerBox = await mobile.locator(".kid-footer").boundingBox();
+    if (!notifyBox || !radarBox || !footerBox) throw new Error("kid notify layout missing boxes");
+    if (notifyBox.y < radarBox.y + radarBox.height - 1) {
+      throw new Error(`Notify Me overlaps radar: notify=${JSON.stringify(notifyBox)} radar=${JSON.stringify(radarBox)}`);
+    }
+    if (notifyBox.y + notifyBox.height > footerBox.y + 1) {
+      throw new Error(`Notify Me overlaps footer: notify=${JSON.stringify(notifyBox)} footer=${JSON.stringify(footerBox)}`);
+    }
     await assertClean(mobile, "kid-scanning");
     await mobile.screenshot({ path: path.join(ARTIFACTS, "en-kid-scanning-390.png") });
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "en-kid-notify-390.png") });
 
     for (let i = 0; i < 80; i++) {
       const state = (await (await fetch(`${BASE}/api/state`)).json()) as { teaser: boolean; label: string; signal: number };
@@ -124,8 +138,11 @@ async function main() {
     await mobile.click("button[type=submit]");
     await mobile.waitForSelector("text=Start");
     await mobile.waitForSelector("text=Standby · Teaser blips active");
+    await mobile.waitForSelector("text=Alerts:");
+    await mobile.waitForSelector("text=Send Test Alert");
     await assertClean(mobile, "admin-panel");
     await mobile.screenshot({ path: path.join(ARTIFACTS, "en-admin-panel-390.png") });
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "en-admin-push-390.png") });
 
     const login = await fetch(`${BASE}/api/admin/login`, {
       method: "POST",

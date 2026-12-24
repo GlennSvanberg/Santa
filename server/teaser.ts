@@ -29,8 +29,8 @@ export const DEFAULTS: TeaserConfig = {
   idleMaxMs: 18_000,
   pulseMinMs: 4_500,
   pulseMaxMs: 7_500,
-  peakMin: 12,
-  peakMax: 21,
+  peakMin: 11,
+  peakMax: 19,
 };
 
 function envNumber(name: string, fallback: number): number {

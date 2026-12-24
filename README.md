@@ -37,6 +37,9 @@ The server listens on `0.0.0.0:3000`.
 | `TEASER_IDLE_MAX_MS` | No | Maximum quiet gap between ambient teasers. Default `45000`. |
 | `TEASER_PULSE_MIN_MS` | No | Shortest teaser pulse. Default `5000`. |
 | `TEASER_PULSE_MAX_MS` | No | Longest teaser pulse. Default `9000`. |
+| `VAPID_PUBLIC_KEY` | No | Web Push public key. Generated into `DATA_DIR/vapid.json` when omitted. |
+| `VAPID_PRIVATE_KEY` | No | Web Push private key. Never log this value. |
+| `VAPID_SUBJECT` | No | VAPID subject. Defaults to `mailto:admin@santa.glennsvanberg.se`. |
 
 If `ADMIN_PASSWORD` is missing in production, the kid screen still starts, but the admin API returns a clear English error.
 
@@ -54,4 +57,6 @@ If `ADMIN_PASSWORD` is missing in production, the kid screen still starts, but t
 
 SQLite stores `active`, `started_at`, `duration_ms`, and `updated_at`. The live ramp is computed from `Date.now() - started_at`, so a restart mid-ramp restores the correct level. **Start** climbs over the chosen duration (30/60/120/180 s) and holds 100% until **Stop**. **Stop** returns every kid screen to always-on ambient teaser scanning.
 
-While `active` is false, the server broadcasts a synchronized teaser cycle on `/api/stream`: mostly `SCANNING...` at 0–10%, then a brief distant blip that swells to about 22–48% (`FAINT SIGNAL` or `NEARBY?`) and fades. Teasers never reach `VERY CLOSE` or `SANTA IS HERE!`.
+While `active` is false, the server broadcasts a synchronized teaser cycle on `/api/stream`: mostly `SCANNING...` at 0–10%, then a brief distant blip that swells to about 11–19% (`FAINT SIGNAL` or `NEARBY?`) and fades. Teasers stay below 20% and never reach `VERY CLOSE` or `SANTA IS HERE!`.
+
+When the real ramp is active and the signal first crosses 20%, Santa Radar sends one Web Push alert per `startedAt`. Kids can tap **Notify Me** above the footer, or add the PWA to the Home Screen on iPhone. HTTPS is required for lock-screen push.
