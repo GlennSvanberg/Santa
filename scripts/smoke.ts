@@ -56,7 +56,8 @@ async function main() {
   defaultEngine.snapshot(7_500);
   const defaultPeak = defaultEngine.snapshot(9_500);
   assert(defaultPeak.teaser === true, "default peak registers teaser at >= 8");
-  assert(defaultPeak.signal >= DEFAULTS.peakMin && defaultPeak.signal <= DEFAULTS.peakMax, `peak in 12-21, got ${defaultPeak.signal}`);
+  assert(DEFAULTS.peakMax <= 19, `teaser peakMax must stay <= 19, got ${DEFAULTS.peakMax}`);
+  assert(defaultPeak.signal >= DEFAULTS.peakMin && defaultPeak.signal <= DEFAULTS.peakMax, `peak in 11-19, got ${defaultPeak.signal}`);
   const afterDefaultPulse = defaultEngine.snapshot(16_000);
   assert(afterDefaultPulse.teaser === false, "teaser fades off");
   assert(afterDefaultPulse.signal <= 2.9, `idle after teaser near 0%, got ${afterDefaultPulse.signal}`);
@@ -162,7 +163,7 @@ async function main() {
       if (s.teaser) {
         sawTeaser = true;
         assert(s.active === false, "teaser is not the real ramp");
-        assert(s.signal <= 21, `teaser never exceeds 21%, got ${s.signal}`);
+        assert(s.signal <= 19, `teaser never exceeds 19%, got ${s.signal}`);
         break;
       }
       await sleep(80);
@@ -236,7 +237,62 @@ async function main() {
 
     const afterStop = (await (await fetch(`${base}/api/state`)).json()) as { active: boolean; signal: number };
     assert(afterStop.active === false, "state inactive after stop");
-    assert(afterStop.signal <= 21, "post-stop signal stays in teaser range");
+    assert(afterStop.signal <= 19, "post-stop signal stays in teaser range");
+
+    const vapidFile = path.join(dataDir, "vapid.json");
+    assert(fs.existsSync(vapidFile), "vapid.json created on boot");
+    assert((fs.statSync(vapidFile).mode & 0o777) === 0o600, "vapid.json is 0600");
+
+    const pub = await fetch(`${base}/api/push/public-key`);
+    assert(pub.ok, "public-key ok");
+    const pubBody = (await pub.json()) as { publicKey?: string };
+    assert(typeof pubBody.publicKey === "string" && pubBody.publicKey.length > 20, "publicKey present");
+
+    const badSub = await fetch(`${base}/api/push/subscribe`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint: "http://insecure.example/x", keys: { p256dh: "a", auth: "b" } }),
+    });
+    assert(badSub.status === 400, `http subscribe rejected, got ${badSub.status}`);
+
+    const sub = await fetch(`${base}/api/push/subscribe`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "User-Agent": "smoke-test" },
+      body: JSON.stringify({
+        endpoint: "https://push.example/smoke-sub",
+        keys: { p256dh: "c2056dh", auth: "cauth" },
+      }),
+    });
+    assert(sub.ok, `subscribe ok, got ${sub.status}`);
+    const subBody = (await sub.json()) as { ok?: boolean };
+    assert(subBody.ok === true, "subscribe body");
+
+    const statusAfterSub = (await (
+      await fetch(`${base}/api/admin/status`, { headers: { Cookie: cookie } })
+    ).json()) as { pushSubscribers?: number };
+    assert(statusAfterSub.pushSubscribers === 1, `pushSubscribers=1, got ${statusAfterSub.pushSubscribers}`);
+
+    const unauthTest = await fetch(`${base}/api/admin/test-push`, { method: "POST" });
+    assert(unauthTest.status === 401, `unauth test-push => 401, got ${unauthTest.status}`);
+
+    const unsub = await fetch(`${base}/api/push/unsubscribe`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ endpoint: "https://push.example/smoke-sub" }),
+    });
+    assert(unsub.ok, "unsubscribe ok");
+    const statusAfterUnsub = (await (
+      await fetch(`${base}/api/admin/status`, { headers: { Cookie: cookie } })
+    ).json()) as { pushSubscribers?: number };
+    assert(statusAfterUnsub.pushSubscribers === 0, `pushSubscribers=0, got ${statusAfterUnsub.pushSubscribers}`);
+
+    const sw = await fetch(`${base}/sw.js`);
+    assert(sw.ok, "sw.js served");
+    assert((sw.headers.get("cache-control") || "").includes("no-cache"), "sw.js no-cache");
+    assert(sw.headers.get("service-worker-allowed") === "/", "Service-Worker-Allowed");
+    const manifest = await fetch(`${base}/manifest.webmanifest`);
+    assert(manifest.ok, "manifest served");
+    assert((manifest.headers.get("content-type") || "").includes("application/manifest+json"), "manifest content-type");
 
     console.log("smoke ok");
   } catch (err) {

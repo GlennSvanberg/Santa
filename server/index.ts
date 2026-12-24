@@ -15,6 +15,12 @@ import {
 } from "./auth.js";
 import { openDb } from "./db.js";
 import { clientIp, LoginRateLimiter } from "./rateLimit.js";
+import {
+  createPushService,
+  TEST_PUSH_PAYLOAD,
+  validatePushSubscription,
+  validateUnsubscribe,
+} from "./push.js";
 import { normalizeDurationMs, toLiveState } from "./signal.js";
 import { TeaserEngine } from "./teaser.js";
 
@@ -45,6 +51,7 @@ const DATA_DIR = process.env.DATA_DIR || (process.env.NODE_ENV === "production" 
 
 const auth = loadAuthConfig();
 const db = openDb(DATA_DIR);
+const push = createPushService(DATA_DIR);
 const limiter = new LoginRateLimiter();
 const teaser = new TeaserEngine();
 const sseClients = new Set<Response>();
@@ -197,13 +204,53 @@ app.get("/api/admin/session", (req, res) => {
   });
 });
 
+app.get("/api/push/public-key", (_req, res) => {
+  res.json({ publicKey: push.publicKey });
+});
+
+app.post("/api/push/subscribe", (req, res) => {
+  const parsed = validatePushSubscription(req.body);
+  if (!parsed.ok) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+  const ua = typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : null;
+  push.upsertSubscription({
+    endpoint: parsed.value.endpoint,
+    p256dh: parsed.value.keys.p256dh,
+    auth: parsed.value.keys.auth,
+    userAgent: ua,
+  });
+  res.json({ ok: true });
+});
+
+app.post("/api/push/unsubscribe", (req, res) => {
+  const parsed = validateUnsubscribe(req.body);
+  if (!parsed.ok) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+  push.removeSubscription(parsed.endpoint);
+  res.json({ ok: true });
+});
+
 app.get("/api/admin/status", requireAdmin, (_req, res) => {
   const row = db.getRow();
   res.json({
     ...liveState(),
     updatedAt: row.updatedAt,
     setupError: auth.setupError,
+    pushSubscribers: push.countSubscriptions(),
   });
+});
+
+app.post("/api/admin/test-push", requireAdmin, async (_req, res) => {
+  try {
+    const result = await push.sendAlertToAll(TEST_PUSH_PAYLOAD);
+    res.json({ ok: true, ...result });
+  } catch {
+    res.status(500).json({ error: "Could not send test alert" });
+  }
 });
 
 app.post("/api/admin/start", requireAdmin, (req, res) => {
@@ -222,6 +269,36 @@ app.post("/api/admin/stop", requireAdmin, (_req, res) => {
 });
 
 const distDir = path.join(ROOT, "dist");
+
+function resolvePublicFile(name: string): string | null {
+  const distFile = path.join(distDir, name);
+  if (fs.existsSync(distFile)) return distFile;
+  const publicFile = path.join(ROOT, "public", name);
+  if (fs.existsSync(publicFile)) return publicFile;
+  return null;
+}
+
+app.get("/sw.js", (_req, res) => {
+  const file = resolvePublicFile("sw.js");
+  if (!file) {
+    res.status(404).type("text/plain").send("Not found");
+    return;
+  }
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Service-Worker-Allowed", "/");
+  res.type("application/javascript").send(fs.readFileSync(file, "utf8"));
+});
+
+app.get("/manifest.webmanifest", (_req, res) => {
+  const file = resolvePublicFile("manifest.webmanifest");
+  if (!file) {
+    res.status(404).type("text/plain").send("Not found");
+    return;
+  }
+  res.setHeader("Cache-Control", "no-cache");
+  res.type("application/manifest+json").send(fs.readFileSync(file, "utf8"));
+});
+
 if (fs.existsSync(distDir)) {
   app.use(express.static(distDir, { index: false, maxAge: "1h" }));
 }
@@ -263,7 +340,9 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 const server = http.createServer(app);
 
 const tick = setInterval(() => {
-  if (!db.getRow().active) teaser.snapshot();
+  const row = db.getRow();
+  if (!row.active) teaser.snapshot();
+  void push.maybeNotify(row);
   if (sseClients.size > 0) broadcastState();
 }, 250);
 
@@ -283,6 +362,7 @@ function shutdown() {
   }
   server.close(() => {
     db.close();
+    push.close();
     process.exit(0);
   });
   setTimeout(() => process.exit(0), 1500).unref();

@@ -1,21 +1,39 @@
 import { useEffect, useRef } from "react";
+import { NotifyToggle } from "../components/NotifyToggle";
 import { RadarScope } from "../components/RadarScope";
 import { SignalMeter } from "../components/SignalMeter";
 import { Snowfall } from "../components/Snowfall";
 import { useLiveState } from "../hooks/useLiveState";
 import { createRadarAudio } from "../lib/audio";
+import { hasActivePushSubscription, registerPushWorker, showForegroundAlert } from "../lib/push";
 import { statusFor } from "../lib/status";
 
 export function KidPage() {
   const { server, signal } = useLiveState();
   const status = statusFor(server.active, server.teaser || (!server.active && signal >= 8), signal);
   const audioRef = useRef<ReturnType<typeof createRadarAudio> | null>(null);
+  const localAlertStartedAt = useRef<number | null>(null);
 
   useEffect(() => {
     audioRef.current = createRadarAudio();
     audioRef.current.unlock();
+    void registerPushWorker();
     return () => audioRef.current?.dispose();
   }, []);
+
+  useEffect(() => {
+    if (!server.active || server.startedAt == null || signal <= 20) return;
+    if (localAlertStartedAt.current === server.startedAt) return;
+    localAlertStartedAt.current = server.startedAt;
+    void (async () => {
+      if (await hasActivePushSubscription()) return;
+      showForegroundAlert(
+        "Santa Signal Detected!",
+        "Signal just crossed 20% — Santa may be getting close!",
+        "santa-alert-20",
+      );
+    })();
+  }, [server.active, server.startedAt, signal]);
 
   useEffect(() => {
     audioRef.current?.setSignal(signal, { active: server.active, teaser: server.teaser });
@@ -59,6 +77,7 @@ export function KidPage() {
         </section>
       </main>
 
+      <NotifyToggle />
       <footer className="kid-footer">© 2026 North Pole Lab</footer>
     </div>
   );
