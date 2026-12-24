@@ -29,7 +29,7 @@ export function interpolateSignal(state: LiveState, now = Date.now(), clockOffse
     else if (t > state.teaserDurationMs - fade) {
       envelope = state.teaserPeak * smoothstep((state.teaserDurationMs - t) / fade);
     }
-    return Math.min(48, envelope);
+    return Math.min(state.teaserPeak || 25, envelope);
   }
 
   return state.signal;
@@ -51,10 +51,10 @@ export function statusFor(active: boolean, teaser: boolean, signal: number): Sta
   if (active && signal >= 10) {
     return { label: "FAINT SIGNAL", detail: "A distant trace from the north", band: "weak" };
   }
-  if (teaser && signal >= 32) {
+  if (teaser && signal >= 16) {
     return { label: "NEARBY?", detail: "Was that Santa on the scope?", band: "approaching" };
   }
-  if (teaser && signal >= 12) {
+  if (teaser && signal >= 8) {
     return { label: "FAINT SIGNAL", detail: "Something just flickered in the north", band: "weak" };
   }
   return { label: "SCANNING...", detail: "Listening for Santa's sleigh", band: "standby" };

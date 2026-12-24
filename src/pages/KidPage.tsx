@@ -8,7 +8,7 @@ import { statusFor } from "../lib/status";
 
 export function KidPage() {
   const { server, signal } = useLiveState();
-  const status = statusFor(server.active, server.teaser || (!server.active && signal >= 12), signal);
+  const status = statusFor(server.active, server.teaser || (!server.active && signal >= 8), signal);
   const audioRef = useRef<ReturnType<typeof createRadarAudio> | null>(null);
 
   useEffect(() => {

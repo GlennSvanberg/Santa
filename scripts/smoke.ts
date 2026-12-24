@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { labelFor } from "../server/copy.ts";
 import { computeSignal, easeIn, toLiveState } from "../server/signal.ts";
-import { idleSignal, TeaserEngine } from "../server/teaser.ts";
+import { DEFAULTS, idleSignal, TeaserEngine } from "../server/teaser.ts";
+import { interpolateSignal, statusFor } from "../src/lib/status.ts";
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -44,10 +45,29 @@ async function main() {
   assert(easeIn(0) === 0 && easeIn(1) === 1, "ease endpoints");
 
   const idle = idleSignal(1_700_000);
-  assert(idle >= 0 && idle <= 10, `idle scanning stays in 0-10, got ${idle}`);
+  assert(idle >= 0 && idle <= 2.9, `idle scanning stays near 0%, got ${idle}`);
   assert(labelFor(false, false, idle) === "SCANNING...", "idle label");
-  assert(labelFor(false, true, 24) === "FAINT SIGNAL", "teaser faint");
-  assert(labelFor(false, true, 36) === "NEARBY?", "teaser nearby?");
+  assert(labelFor(false, true, 10) === "FAINT SIGNAL", "teaser faint at 10");
+  assert(labelFor(false, true, 17) === "NEARBY?", "teaser nearby at 17");
+  assert(statusFor(false, true, 10).label === "FAINT SIGNAL", "client teaser faint");
+  assert(statusFor(false, true, 17).label === "NEARBY?", "client teaser nearby");
+
+  const defaultEngine = new TeaserEngine(DEFAULTS, 0, () => 0.5);
+  defaultEngine.snapshot(7_500);
+  const defaultPeak = defaultEngine.snapshot(9_500);
+  assert(defaultPeak.teaser === true, "default peak registers teaser at >= 8");
+  assert(defaultPeak.signal >= DEFAULTS.peakMin && defaultPeak.signal <= DEFAULTS.peakMax, `peak in 12-21, got ${defaultPeak.signal}`);
+  const afterDefaultPulse = defaultEngine.snapshot(16_000);
+  assert(afterDefaultPulse.teaser === false, "teaser fades off");
+  assert(afterDefaultPulse.signal <= 2.9, `idle after teaser near 0%, got ${afterDefaultPulse.signal}`);
+  const teaserLive = toLiveState(
+    { active: false, startedAt: null, durationMs: 60_000, updatedAt: 0 },
+    0,
+    0,
+    defaultPeak,
+  );
+  const midTeaser = interpolateSignal(teaserLive, defaultPeak.teaserStartedAt! + 200, 0);
+  assert(midTeaser <= DEFAULTS.peakMax, `interpolate caps at peak, got ${midTeaser}`);
   assert(labelFor(true, false, 90) === "VERY CLOSE", "ramp very close");
   assert(labelFor(true, false, 100) === "SANTA IS HERE!", "here label");
 
@@ -61,18 +81,20 @@ async function main() {
     1_000,
     rng,
   );
-  const quiet = engine.snapshot(1_050);
+  const quiet = engine.snapshot(5_050);
   assert(quiet.teaser === false, "starts quiet");
-  assert(quiet.signal <= 10, "quiet signal");
-  const pulsed = engine.snapshot(1_100);
-  assert(pulsed.teaserStartedAt === 1_100, "pulse starts after idle");
-  const peak = engine.snapshot(1_100 + 400);
-  assert(peak.signal > 20 && peak.signal <= 48, `teaser peak in range, got ${peak.signal}`);
+  assert(quiet.signal <= 2.9, "quiet signal");
+  engine.snapshot(10_000);
+  const pulsed = engine.snapshot(10_050);
+  assert(pulsed.teaserStartedAt === 10_000, "pulse starts after boot idle");
+  const peak = engine.snapshot(10_400);
+  assert(peak.signal > 8 && peak.teaser === true, "custom peak marks teaser from 8%");
+  assert(peak.signal <= 48, `custom config peak, got ${peak.signal}`);
   assert(peak.teaser === true, "teaser flag during pulse");
-  const after = engine.snapshot(1_100 + 900);
+  const after = engine.snapshot(10_900);
   assert(after.teaser === false, "pulse ends");
-  engine.cancel(3_000);
-  const cancelled = engine.snapshot(3_010);
+  engine.cancel(20_000);
+  const cancelled = engine.snapshot(20_010);
   assert(cancelled.teaser === false, "cancel drops teaser");
 
   const live = toLiveState(
@@ -132,15 +154,15 @@ async function main() {
       label: string;
     };
     assert(state0.active === false, "initial inactive");
-    assert(state0.signal <= 10, `initial scanning signal, got ${state0.signal}`);
+    assert(state0.signal <= 2.9, `initial scanning signal, got ${state0.signal}`);
 
     let sawTeaser = false;
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 150; i++) {
       const s = (await (await fetch(`${base}/api/state`)).json()) as { teaser: boolean; signal: number; active: boolean };
       if (s.teaser) {
         sawTeaser = true;
         assert(s.active === false, "teaser is not the real ramp");
-        assert(s.signal <= 48, `teaser never exceeds 48, got ${s.signal}`);
+        assert(s.signal <= 21, `teaser never exceeds 21%, got ${s.signal}`);
         break;
       }
       await sleep(80);
@@ -210,11 +232,11 @@ async function main() {
     assert(stop.ok, "stop ok");
     const stopped = (await stop.json()) as { active: boolean; teaser: boolean; signal: number };
     assert(stopped.active === false, "stop clears active");
-    assert(stopped.signal <= 10, `stop returns to scanning, got ${stopped.signal}`);
+    assert(stopped.signal <= 2.9, `stop returns to scanning, got ${stopped.signal}`);
 
     const afterStop = (await (await fetch(`${base}/api/state`)).json()) as { active: boolean; signal: number };
     assert(afterStop.active === false, "state inactive after stop");
-    assert(afterStop.signal <= 48, "post-stop signal stays in teaser range");
+    assert(afterStop.signal <= 21, "post-stop signal stays in teaser range");
 
     console.log("smoke ok");
   } catch (err) {

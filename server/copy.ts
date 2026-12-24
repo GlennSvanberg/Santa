@@ -12,7 +12,7 @@ export function labelFor(active: boolean, teaser: boolean, signal: number): stri
   if (active && signal >= 80) return "VERY CLOSE";
   if (active && signal >= 25) return "NEARBY";
   if (active && signal >= 10) return "FAINT SIGNAL";
-  if (teaser && signal >= 32) return "NEARBY?";
-  if (teaser && signal >= 12) return "FAINT SIGNAL";
+  if (teaser && signal >= 16) return "NEARBY?";
+  if (teaser && signal >= 8) return "FAINT SIGNAL";
   return "SCANNING...";
 }

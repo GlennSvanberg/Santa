@@ -21,6 +21,8 @@ const EMPTY: LiveState = {
   nextTeaserAt: null,
 };
 
+const SSE_STALE_MS = 3000;
+
 export function useLiveState() {
   const [server, setServer] = useState<LiveState>(EMPTY);
   const [signal, setSignal] = useState(0);
@@ -34,6 +36,8 @@ export function useLiveState() {
     let es: EventSource | null = null;
     let pollTimer: number | null = null;
     let retryTimer: number | null = null;
+    let staleWatchTimer: number | null = null;
+    let lastEventAt = Date.now();
 
     const apply = (next: LiveState) => {
       if (closed) return;
@@ -47,7 +51,11 @@ export function useLiveState() {
         if (!res.ok) return;
         const data = (await res.json()) as LiveState;
         apply(data);
-        setConnectedVia("poll");
+        if (es?.readyState === EventSource.OPEN && Date.now() - lastEventAt <= SSE_STALE_MS) {
+          setConnectedVia("sse");
+        } else {
+          setConnectedVia("poll");
+        }
       } catch {
         /* keep last known state */
       }
@@ -66,15 +74,27 @@ export function useLiveState() {
       }
     };
 
+    const onSseState = (data: LiveState) => {
+      lastEventAt = Date.now();
+      apply(data);
+      setConnectedVia("sse");
+      stopPoll();
+    };
+
+    const checkSseStale = () => {
+      if (closed || es?.readyState !== EventSource.OPEN) return;
+      if (Date.now() - lastEventAt > SSE_STALE_MS) startPoll();
+    };
+
     const connect = () => {
       if (closed) return;
+      es?.close();
       es = new EventSource("/api/stream");
+      lastEventAt = Date.now();
       es.addEventListener("state", (ev) => {
         try {
           const data = JSON.parse((ev as MessageEvent).data) as LiveState;
-          apply(data);
-          setConnectedVia("sse");
-          stopPoll();
+          onSseState(data);
         } catch {
           /* ignore malformed */
         }
@@ -92,7 +112,16 @@ export function useLiveState() {
       };
     };
 
+    void poll();
     connect();
+    staleWatchTimer = window.setInterval(checkSseStale, 500);
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void poll();
+    };
+    const onOnline = () => void poll();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("online", onOnline);
 
     let raf = 0;
     const loop = () => {
@@ -107,6 +136,9 @@ export function useLiveState() {
       es?.close();
       stopPoll();
       if (retryTimer != null) window.clearTimeout(retryTimer);
+      if (staleWatchTimer != null) window.clearInterval(staleWatchTimer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onOnline);
       cancelAnimationFrame(raf);
     };
   }, []);
