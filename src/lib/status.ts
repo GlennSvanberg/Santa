@@ -29,7 +29,7 @@ export function interpolateSignal(state: LiveState, now = Date.now(), clockOffse
     else if (t > state.teaserDurationMs - fade) {
       envelope = state.teaserPeak * smoothstep((state.teaserDurationMs - t) / fade);
     }
-    return Math.min(state.teaserPeak || 45, envelope);
+    return Math.min(state.teaserPeak || 60, envelope);
   }
 
   return state.signal;
