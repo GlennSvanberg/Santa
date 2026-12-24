@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { RadarScope } from "../components/RadarScope";
+import { SantaLocationPill } from "../components/SantaLocationPill";
 import { formatClock, interpolateSignal, statusFor } from "../lib/status";
 import type { LiveState } from "../lib/types";
 
@@ -246,6 +247,7 @@ export function AdminPage() {
 
         <section className="preview-card">
           <p className="preview-kicker">Kids' screen right now</p>
+          {status && <SantaLocationPill location={status.location} className="preview-location" />}
           <div className="preview-radar">
             <RadarScope signal={liveSignal} active={Boolean(status?.active)} teaser={Boolean(status?.teaser)} />
           </div>

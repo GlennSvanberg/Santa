@@ -19,6 +19,7 @@ const EMPTY: LiveState = {
   teaserPeak: 0,
   teaserFadeMs: 0,
   nextTeaserAt: null,
+  location: "north_pole",
 };
 
 const SSE_STALE_MS = 3000;

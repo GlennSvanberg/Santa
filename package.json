@@ -14,7 +14,7 @@
     "build": "tsc -p tsconfig.server.json && vite build",
     "start": "node dist-server/index.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
-    "test": "tsx scripts/audio-scheduling.test.ts && tsx scripts/push.test.ts && tsx scripts/teaser-mode.test.ts && tsx scripts/smoke.ts",
+    "test": "tsx scripts/audio-scheduling.test.ts && tsx scripts/push.test.ts && tsx scripts/santa-location.test.ts && tsx scripts/teaser-mode.test.ts && tsx scripts/smoke.ts",
     "screenshots": "tsx scripts/screenshots.ts"
   },
   "dependencies": {

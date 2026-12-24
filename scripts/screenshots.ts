@@ -100,6 +100,7 @@ async function main() {
     const sweep = await mobile.locator(".radar-sweep").count();
     if (!sweep) throw new Error("radar sweep missing");
     await mobile.waitForSelector("text=SCANNING...");
+    await mobile.waitForSelector("text=NORTH POLE");
     const soundOn = await mobile.locator("text=Sound On").count();
     if (soundOn) throw new Error("Sound On button should be gone");
     await mobile.waitForSelector("text=Notify Me");
@@ -115,6 +116,7 @@ async function main() {
     }
     await assertClean(mobile, "kid-scanning");
     await mobile.screenshot({ path: path.join(ARTIFACTS, "en-kid-scanning-390.png") });
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "kid-north-pole-390.png") });
     await mobile.screenshot({ path: path.join(ARTIFACTS, "en-kid-notify-390.png") });
 
     for (let i = 0; i < 80; i++) {
@@ -151,6 +153,10 @@ async function main() {
 
     await mobile.click('button.preset:has-text("Closer (0–45%)")');
     await mobile.waitForSelector("text=Standby · Closer (0–45%)");
+    await mobile.waitForSelector("text=HUMAN WORLD");
+    await assertClean(mobile, "admin-closer-location");
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "admin-human-world-preview-390.png") });
+
     let closerBlip = false;
     for (let i = 0; i < 160; i++) {
       const state = (await (await fetch(`${BASE}/api/state`)).json()) as { teaser: boolean; signal: number };
@@ -168,6 +174,9 @@ async function main() {
     const kidCloser = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
     attach(kidCloser);
     await kidCloser.goto(`${BASE}/`, { waitUntil: "load" });
+    await kidCloser.waitForSelector("text=HUMAN WORLD");
+    await assertClean(kidCloser, "kid-closer-location");
+    await kidCloser.screenshot({ path: path.join(ARTIFACTS, "kid-human-world-390.png") });
     let kidCloserBlip = false;
     for (let i = 0; i < 160; i++) {
       const state = (await (await fetch(`${BASE}/api/state`)).json()) as { teaser: boolean; signal: number; active: boolean };
@@ -243,8 +252,10 @@ async function main() {
     attach(desktop);
     await desktop.goto(`${BASE}/`, { waitUntil: "load" });
     await sleep(400);
+    await desktop.waitForSelector("text=HUMAN WORLD");
     await assertClean(desktop, "kid-desktop");
     await desktop.screenshot({ path: path.join(ARTIFACTS, "en-kid-desktop-1280.png") });
+    await desktop.screenshot({ path: path.join(ARTIFACTS, "kid-human-world-desktop-1280.png") });
 
     await fetch(`${BASE}/api/admin/stop`, { method: "POST", headers: { Cookie: cookie } });
     const stopped = (await (await fetch(`${BASE}/api/state`)).json()) as { active: boolean };
