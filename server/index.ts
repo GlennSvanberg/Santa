@@ -21,7 +21,7 @@ import {
   validatePushSubscription,
   validateUnsubscribe,
 } from "./push.js";
-import { normalizeDurationMs, toLiveState } from "./signal.js";
+import { normalizeDurationMs, normalizeTeaserMode, toLiveState } from "./signal.js";
 import { TeaserEngine } from "./teaser.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -53,7 +53,7 @@ const auth = loadAuthConfig();
 const db = openDb(DATA_DIR);
 const push = createPushService(DATA_DIR);
 const limiter = new LoginRateLimiter();
-const teaser = new TeaserEngine();
+const teaser = new TeaserEngine(undefined, Date.now(), Math.random, db.getRow().teaserMode ?? "far");
 const sseClients = new Set<Response>();
 
 function isSecureRequest(req: Request): boolean {
@@ -67,6 +67,17 @@ function liveState(now = Date.now()) {
   const row = db.getRow();
   const snap = row.active ? undefined : teaser.snapshot(now);
   return toLiveState(row, sseClients.size, now, snap);
+}
+
+function adminState(now = Date.now()) {
+  const row = db.getRow();
+  return {
+    ...liveState(now),
+    updatedAt: row.updatedAt,
+    setupError: auth.setupError,
+    pushSubscribers: push.countSubscriptions(),
+    teaserMode: row.teaserMode ?? "far",
+  };
 }
 
 function sendSse(res: Response, event: string, data: unknown) {
@@ -235,13 +246,19 @@ app.post("/api/push/unsubscribe", (req, res) => {
 });
 
 app.get("/api/admin/status", requireAdmin, (_req, res) => {
-  const row = db.getRow();
-  res.json({
-    ...liveState(),
-    updatedAt: row.updatedAt,
-    setupError: auth.setupError,
-    pushSubscribers: push.countSubscriptions(),
-  });
+  res.json(adminState());
+});
+
+app.post("/api/admin/teaser-mode", requireAdmin, (req, res) => {
+  const mode = normalizeTeaserMode(req.body?.mode);
+  if (!mode) {
+    res.status(400).json({ error: "Mode must be far or close" });
+    return;
+  }
+  db.setTeaserMode(mode);
+  teaser.setMode(mode);
+  broadcastState();
+  res.json(adminState());
 });
 
 app.post("/api/admin/test-push", requireAdmin, async (_req, res) => {

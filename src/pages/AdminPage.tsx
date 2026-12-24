@@ -10,7 +10,19 @@ const PRESETS = [
   { label: "180 s", ms: 180_000 },
 ];
 
-type AdminStatus = LiveState & { updatedAt?: number; setupError?: string | null; pushSubscribers?: number };
+type TeaserMode = "far" | "close";
+
+type AdminStatus = LiveState & {
+  updatedAt?: number;
+  setupError?: string | null;
+  pushSubscribers?: number;
+  teaserMode?: TeaserMode;
+};
+
+const TEASER_MODES: Array<{ mode: TeaserMode; label: string }> = [
+  { mode: "far", label: "Far (0–19%)" },
+  { mode: "close", label: "Closer (0–45%)" },
+];
 
 export function AdminPage() {
   const [password, setPassword] = useState("");
@@ -22,6 +34,7 @@ export function AdminPage() {
   const [now, setNow] = useState(Date.now());
   const [testBusy, setTestBusy] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
+  const teaserMode: TeaserMode = status?.teaserMode === "close" ? "close" : "far";
 
   const refresh = useCallback(async () => {
     const res = await fetch("/api/admin/status", { credentials: "include", cache: "no-store" });
@@ -134,6 +147,23 @@ export function AdminPage() {
     setStatus(null);
   };
 
+  const setStandbySignal = async (mode: TeaserMode) => {
+    if (mode === teaserMode) return;
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/teaser-mode", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode }),
+      });
+      if (res.status === 401) setAuthed(false);
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const sendTestAlert = async () => {
     setTestBusy(true);
     setTestResult(null);
@@ -189,7 +219,11 @@ export function AdminPage() {
   const elapsed =
     status?.active && status.startedAt != null ? Math.max(0, now + (status.serverTime - now) - status.startedAt) : 0;
   const remaining = status?.active ? Math.max(0, (status.durationMs ?? 0) - elapsed) : 0;
-  const modeLabel = status?.active ? "ACTIVE RAMP" : "Standby · Teaser blips active";
+  const modeLabel = status?.active
+    ? "ACTIVE RAMP"
+    : teaserMode === "close"
+      ? "Standby · Closer (0–45%)"
+      : "Standby · Far (0–19%)";
   const idleHint = status?.teaser
     ? "Idle — occasional teaser blip right now"
     : "Idle — next teaser soon";
@@ -245,7 +279,22 @@ export function AdminPage() {
         </section>
 
         <section className="admin-controls">
-          <p className="admin-label">Ramp duration</p>
+          <p className="admin-label">Standby signal</p>
+          <div className="preset-row two">
+            {TEASER_MODES.map((option) => (
+              <button
+                key={option.mode}
+                type="button"
+                className={`preset ${teaserMode === option.mode ? "selected" : ""}`}
+                onClick={() => void setStandbySignal(option.mode)}
+                disabled={busy}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <p className="standby-help">Alerts still fire only on real START (&gt;20%)</p>
+          <p className="admin-label ramp-label">Ramp duration</p>
           <div className="preset-row">
             {PRESETS.map((p) => (
               <button

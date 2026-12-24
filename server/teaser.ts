@@ -1,3 +1,5 @@
+export type TeaserMode = "far" | "close";
+
 export type TeaserConfig = {
   idleMinMs: number;
   idleMaxMs: number;
@@ -33,6 +35,15 @@ export const DEFAULTS: TeaserConfig = {
   peakMax: 19,
 };
 
+export const CLOSE_DEFAULTS: TeaserConfig = {
+  idleMinMs: 6_000,
+  idleMaxMs: 14_000,
+  pulseMinMs: 5_000,
+  pulseMaxMs: 8_000,
+  peakMin: 18,
+  peakMax: 45,
+};
+
 function envNumber(name: string, fallback: number): number {
   const raw = process.env[name];
   if (raw == null || raw.trim() === "") return fallback;
@@ -40,19 +51,23 @@ function envNumber(name: string, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
-export function loadTeaserConfig(): TeaserConfig {
-  const idleMinMs = envNumber("TEASER_IDLE_MIN_MS", DEFAULTS.idleMinMs);
-  const idleMaxMs = Math.max(idleMinMs, envNumber("TEASER_IDLE_MAX_MS", DEFAULTS.idleMaxMs));
-  const pulseMinMs = envNumber("TEASER_PULSE_MIN_MS", DEFAULTS.pulseMinMs);
-  const pulseMaxMs = Math.max(pulseMinMs, envNumber("TEASER_PULSE_MAX_MS", DEFAULTS.pulseMaxMs));
+function withEnvTiming(defaults: TeaserConfig): TeaserConfig {
+  const idleMinMs = envNumber("TEASER_IDLE_MIN_MS", defaults.idleMinMs);
+  const idleMaxMs = Math.max(idleMinMs, envNumber("TEASER_IDLE_MAX_MS", defaults.idleMaxMs));
+  const pulseMinMs = envNumber("TEASER_PULSE_MIN_MS", defaults.pulseMinMs);
+  const pulseMaxMs = Math.max(pulseMinMs, envNumber("TEASER_PULSE_MAX_MS", defaults.pulseMaxMs));
   return {
     idleMinMs,
     idleMaxMs,
     pulseMinMs,
     pulseMaxMs,
-    peakMin: DEFAULTS.peakMin,
-    peakMax: DEFAULTS.peakMax,
+    peakMin: defaults.peakMin,
+    peakMax: defaults.peakMax,
   };
+}
+
+export function loadTeaserConfig(mode: TeaserMode = "far"): TeaserConfig {
+  return withEnvTiming(mode === "close" ? CLOSE_DEFAULTS : DEFAULTS);
 }
 
 function lerp(min: number, max: number, t: number): number {
@@ -65,9 +80,10 @@ function smoothstep(t: number): number {
 }
 
 /** Quiet scanning wobbles gently near 0% between teaser blips. */
-export function idleSignal(now: number): number {
+export function idleSignal(now: number, mode: TeaserMode = "far"): number {
   const wobble = 0.5 + 0.5 * Math.sin(now / 1700);
-  return Math.round(wobble * 2.8 * 10) / 10;
+  const amplitude = mode === "close" ? 7.6 : 2.8;
+  return Math.round(wobble * amplitude * 10) / 10;
 }
 
 export function pulseEnvelope(pulse: Pulse, now: number): number {
@@ -84,13 +100,43 @@ export function pulseEnvelope(pulse: Pulse, now: number): number {
 export class TeaserEngine {
   private idleUntil: number;
   private pulse: Pulse | null = null;
+  private mode: TeaserMode;
+  private config: TeaserConfig;
+  private readonly overrideConfig: TeaserConfig | null;
 
   constructor(
-    private readonly config: TeaserConfig = loadTeaserConfig(),
+    config?: TeaserConfig,
     now = Date.now(),
     private readonly rng: () => number = Math.random,
+    mode: TeaserMode = "far",
   ) {
+    this.mode = mode;
+    this.overrideConfig = config ?? null;
+    this.config = config ?? loadTeaserConfig(mode);
     this.idleUntil = now + Math.round(lerp(5_000, 10_000, this.rng()));
+  }
+
+  getMode(): TeaserMode {
+    return this.mode;
+  }
+
+  setMode(mode: TeaserMode, now = Date.now()) {
+    if (mode !== "far" && mode !== "close") return;
+    const previous = this.mode;
+    this.mode = mode;
+    if (!this.overrideConfig) {
+      this.config = loadTeaserConfig(mode);
+    } else if (mode === "close") {
+      this.config = { ...CLOSE_DEFAULTS, idleMinMs: this.overrideConfig.idleMinMs, idleMaxMs: this.overrideConfig.idleMaxMs, pulseMinMs: this.overrideConfig.pulseMinMs, pulseMaxMs: this.overrideConfig.pulseMaxMs };
+    } else {
+      this.config = this.overrideConfig;
+    }
+    this.pulse = null;
+    if (previous !== "close" && mode === "close") {
+      this.idleUntil = now + Math.round(lerp(2_000, 5_000, this.rng()));
+      return;
+    }
+    this.idleUntil = now + this.nextIdleMs();
   }
 
   cancel(now = Date.now()) {
@@ -123,7 +169,7 @@ export class TeaserEngine {
 
     return {
       teaser: false,
-      signal: idleSignal(now),
+      signal: idleSignal(now, this.mode),
       teaserStartedAt: null,
       teaserDurationMs: 0,
       teaserPeak: 0,
@@ -135,7 +181,10 @@ export class TeaserEngine {
   private beginPulse(now: number): Pulse {
     const durationMs = Math.round(lerp(this.config.pulseMinMs, this.config.pulseMaxMs, this.rng()));
     const fadeMs = Math.max(400, Math.min(Math.round(durationMs * 0.28), Math.floor(durationMs / 3)));
-    const peak = Math.round(lerp(this.config.peakMin, this.config.peakMax, this.rng()) * 10) / 10;
+    const peak = Math.min(
+      this.config.peakMax,
+      Math.round(lerp(this.config.peakMin, this.config.peakMax, this.rng()) * 10) / 10,
+    );
     return { start: now, durationMs, peak, fadeMs };
   }
 

@@ -701,6 +701,22 @@ input {
   gap: 8px;
 }
 
+.preset-row.two {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.standby-help {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-family: "Share Tech Mono", ui-monospace, monospace;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.ramp-label {
+  margin-top: 14px;
+}
+
 .preset {
   min-height: 44px;
   border-radius: 10px;
