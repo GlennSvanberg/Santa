@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { RadarScope } from "../components/RadarScope";
 import { SignalMeter } from "../components/SignalMeter";
 import { Snowfall } from "../components/Snowfall";
@@ -10,11 +10,10 @@ export function KidPage() {
   const { server, signal } = useLiveState();
   const status = statusFor(server.active, server.teaser || (!server.active && signal >= 12), signal);
   const audioRef = useRef<ReturnType<typeof createRadarAudio> | null>(null);
-  const soundOnRef = useRef(true);
-  const [soundOn, setSoundOn] = useState(true);
 
   useEffect(() => {
     audioRef.current = createRadarAudio();
+    audioRef.current.unlock();
     return () => audioRef.current?.dispose();
   }, []);
 
@@ -23,47 +22,28 @@ export function KidPage() {
   }, [signal, server.active, server.teaser]);
 
   useEffect(() => {
-    soundOnRef.current = soundOn;
-  }, [soundOn]);
-
-  useEffect(() => {
     const unlock = () => {
-      if (!soundOnRef.current) return;
-      void audioRef.current?.unlock();
+      audioRef.current?.unlock();
     };
-    window.addEventListener("pointerdown", unlock);
-    window.addEventListener("keydown", unlock);
+    const opts: AddEventListenerOptions = { passive: true, capture: true };
+    window.addEventListener("pointerdown", unlock, opts);
+    window.addEventListener("touchstart", unlock, opts);
+    window.addEventListener("touchend", unlock, opts);
+    window.addEventListener("click", unlock, opts);
+    window.addEventListener("keydown", unlock, opts);
     return () => {
-      window.removeEventListener("pointerdown", unlock);
-      window.removeEventListener("keydown", unlock);
+      window.removeEventListener("pointerdown", unlock, opts);
+      window.removeEventListener("touchstart", unlock, opts);
+      window.removeEventListener("touchend", unlock, opts);
+      window.removeEventListener("click", unlock, opts);
+      window.removeEventListener("keydown", unlock, opts);
     };
   }, []);
-
-  const onToggleSound = async () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const next = !soundOn;
-    setSoundOn(next);
-    if (next) {
-      await audio.unlock();
-      audio.setMuted(false);
-    } else {
-      audio.setMuted(true);
-    }
-  };
 
   return (
     <div className={`kid-shell band-${status.band}`}>
       <Snowfall />
       <div className="starlight" aria-hidden="true" />
-      <button
-        type="button"
-        className={`sound-pill ${soundOn ? "on" : ""}`}
-        onClick={() => void onToggleSound()}
-        aria-pressed={soundOn}
-      >
-        {soundOn ? "Sound On" : "Sound Off"}
-      </button>
       <header className="kid-header">
         <p className="eyebrow">NORTH POLE LAB</p>
         <h1>SANTA RADAR</h1>
