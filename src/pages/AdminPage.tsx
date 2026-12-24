@@ -1,0 +1,229 @@
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { RadarScope } from "../components/RadarScope";
+import { formatClock, interpolateSignal, statusFor } from "../lib/status";
+import type { LiveState } from "../lib/types";
+
+const PRESETS = [
+  { label: "30 s", ms: 30_000 },
+  { label: "60 s", ms: 60_000 },
+  { label: "120 s", ms: 120_000 },
+  { label: "180 s", ms: 180_000 },
+];
+
+type AdminStatus = LiveState & { updatedAt?: number; setupError?: string | null };
+
+export function AdminPage() {
+  const [password, setPassword] = useState("");
+  const [authed, setAuthed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [durationMs, setDurationMs] = useState(60_000);
+  const [status, setStatus] = useState<AdminStatus | null>(null);
+  const [now, setNow] = useState(Date.now());
+
+  const refresh = useCallback(async () => {
+    const res = await fetch("/api/admin/status", { credentials: "include", cache: "no-store" });
+    if (res.status === 401) {
+      setAuthed(false);
+      setStatus(null);
+      return;
+    }
+    if (res.status === 503) {
+      const body = (await res.json()) as { error?: string };
+      setError(body.error || "Admin är inte konfigurerad.");
+      setAuthed(false);
+      return;
+    }
+    if (!res.ok) return;
+    const data = (await res.json()) as AdminStatus;
+    setStatus(data);
+    setAuthed(true);
+    setError(null);
+  }, []);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const sessionRes = await fetch("/api/admin/session", { credentials: "include", cache: "no-store" });
+        const session = (await sessionRes.json()) as { authenticated?: boolean; setupError?: string | null };
+        if (session.setupError) {
+          setError(session.setupError);
+          setAuthed(false);
+          return;
+        }
+        if (session.authenticated) await refresh();
+      } catch {
+        setError("Nätverksfel");
+      }
+    })();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!authed) return;
+    const id = window.setInterval(() => {
+      void refresh();
+      setNow(Date.now());
+    }, 400);
+    return () => window.clearInterval(id);
+  }, [authed, refresh]);
+
+  const liveSignal = useMemo(() => {
+    if (!status) return 0;
+    return interpolateSignal(status, now, status.serverTime - now);
+  }, [status, now]);
+
+  const copy = statusFor(Boolean(status?.active), liveSignal);
+
+  const onLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/admin/login", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password }),
+      });
+      const body = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setError(body.error || "Kunde inte logga in");
+        return;
+      }
+      setPassword("");
+      await refresh();
+    } catch {
+      setError("Nätverksfel");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const start = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/start", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ durationMs }),
+      });
+      if (res.status === 401) setAuthed(false);
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const stop = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/admin/stop", { method: "POST", credentials: "include" });
+      if (res.status === 401) setAuthed(false);
+      await refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const logout = async () => {
+    await fetch("/api/admin/logout", { method: "POST", credentials: "include" });
+    setAuthed(false);
+    setStatus(null);
+  };
+
+  if (!authed) {
+    return (
+      <div className="admin-shell">
+        <form className="admin-card" onSubmit={(e) => void onLogin(e)}>
+          <p className="eyebrow">NORDPOLEN LAB</p>
+          <h1>Föräldrapanel</h1>
+          <p className="admin-lead">Tomteradarn · MODELL NP-2026</p>
+          <label className="admin-label" htmlFor="password">
+            Lösenord
+          </label>
+          <input
+            id="password"
+            className="admin-input"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+          {error && <p className="admin-error">{error}</p>}
+          <button className="hw-btn admin-submit" type="submit" disabled={busy}>
+            Logga in
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  const elapsed =
+    status?.active && status.startedAt != null ? Math.max(0, now + (status.serverTime - now) - status.startedAt) : 0;
+  const remaining = status?.active ? Math.max(0, (status.durationMs ?? 0) - elapsed) : 0;
+
+  return (
+    <div className="admin-shell">
+      <div className="admin-panel">
+        <header className="admin-top">
+          <div>
+            <p className="eyebrow">NORDPOLEN LAB</p>
+            <h1>Föräldrapanel</h1>
+          </div>
+          <button type="button" className="text-btn" onClick={() => void logout()}>
+            Logga ut
+          </button>
+        </header>
+
+        <section className="preview-card">
+          <p className="preview-kicker">Barnens skärm just nu</p>
+          <div className="preview-radar">
+            <RadarScope signal={status?.active ? liveSignal : 0} active={Boolean(status?.active)} />
+          </div>
+          <p className="preview-pct">{Math.round(status?.active ? liveSignal : 0)}%</p>
+          <p className="status-label compact">{copy.label}</p>
+          <p className="status-detail">{copy.detail}</p>
+          <dl className="preview-stats">
+            <div>
+              <dt>Förfluten</dt>
+              <dd>{status?.active ? formatClock(elapsed) : "0:00"}</dd>
+            </div>
+            <div>
+              <dt>Kvar</dt>
+              <dd>{status?.active ? (remaining <= 0 ? "HÅLLER" : formatClock(remaining)) : "—"}</dd>
+            </div>
+            <div>
+              <dt>Enheter</dt>
+              <dd>{status?.connected ?? 0}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <section className="admin-controls">
+          <p className="admin-label">Varaktighet innan start</p>
+          <div className="preset-row">
+            {PRESETS.map((p) => (
+              <button
+                key={p.ms}
+                type="button"
+                className={`preset ${durationMs === p.ms ? "selected" : ""}`}
+                onClick={() => setDurationMs(p.ms)}
+                disabled={Boolean(status?.active)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <button type="button" className="hw-btn start-btn" onClick={() => void start()} disabled={busy || Boolean(status?.active)}>
+            Starta
+          </button>
+          <button type="button" className="hw-btn stop-btn" onClick={() => void stop()} disabled={busy || !status?.active}>
+            Stoppa
+          </button>
+        </section>
+      </div>
+    </div>
+  );
+}
