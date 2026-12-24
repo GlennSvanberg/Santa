@@ -24,13 +24,13 @@ type Pulse = {
   fadeMs: number;
 };
 
-const DEFAULTS: TeaserConfig = {
-  idleMinMs: 20_000,
-  idleMaxMs: 45_000,
-  pulseMinMs: 5_000,
-  pulseMaxMs: 9_000,
-  peakMin: 22,
-  peakMax: 48,
+export const DEFAULTS: TeaserConfig = {
+  idleMinMs: 8_000,
+  idleMaxMs: 18_000,
+  pulseMinMs: 4_500,
+  pulseMaxMs: 7_500,
+  peakMin: 12,
+  peakMax: 21,
 };
 
 function envNumber(name: string, fallback: number): number {
@@ -64,10 +64,10 @@ function smoothstep(t: number): number {
   return x * x * (3 - 2 * x);
 }
 
-/** Quiet scanning stays inside 0–10% with a slow, shared wobble. */
+/** Quiet scanning wobbles gently near 0% between teaser blips. */
 export function idleSignal(now: number): number {
   const wobble = 0.5 + 0.5 * Math.sin(now / 1700);
-  return Math.round((3.2 + wobble * 4.6) * 10) / 10;
+  return Math.round(wobble * 2.8 * 10) / 10;
 }
 
 export function pulseEnvelope(pulse: Pulse, now: number): number {
@@ -90,7 +90,7 @@ export class TeaserEngine {
     now = Date.now(),
     private readonly rng: () => number = Math.random,
   ) {
-    this.idleUntil = now + this.nextIdleMs();
+    this.idleUntil = now + Math.round(lerp(5_000, 10_000, this.rng()));
   }
 
   cancel(now = Date.now()) {
@@ -111,7 +111,7 @@ export class TeaserEngine {
     if (this.pulse) {
       const signal = Math.min(this.config.peakMax, Math.round(pulseEnvelope(this.pulse, now) * 10) / 10);
       return {
-        teaser: signal >= 12,
+        teaser: signal >= 8,
         signal,
         teaserStartedAt: this.pulse.start,
         teaserDurationMs: this.pulse.durationMs,

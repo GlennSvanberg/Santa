@@ -72,7 +72,7 @@ export function AdminPage() {
     return interpolateSignal(status, now, status.serverTime - now);
   }, [status, now]);
 
-  const copy = statusFor(Boolean(status?.active), Boolean(status?.teaser) || (!status?.active && liveSignal >= 12), liveSignal);
+  const copy = statusFor(Boolean(status?.active), Boolean(status?.teaser) || (!status?.active && liveSignal >= 8), liveSignal);
 
   const onLogin = async (e: FormEvent) => {
     e.preventDefault();
