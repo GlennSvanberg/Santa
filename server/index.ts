@@ -21,7 +21,7 @@ import {
   validatePushSubscription,
   validateUnsubscribe,
 } from "./push.js";
-import { normalizeDurationMs, normalizeTeaserMode, toLiveState } from "./signal.js";
+import { normalizeDurationMs, normalizeSantaLocation, normalizeTeaserMode, toLiveState } from "./signal.js";
 import { TeaserEngine } from "./teaser.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -257,6 +257,17 @@ app.post("/api/admin/teaser-mode", requireAdmin, (req, res) => {
   }
   db.setTeaserMode(mode);
   teaser.setMode(mode);
+  broadcastState();
+  res.json(adminState());
+});
+
+app.post("/api/admin/location", requireAdmin, (req, res) => {
+  const location = normalizeSantaLocation(req.body?.location);
+  if (!location) {
+    res.status(400).json({ error: "Location must be north_pole or human_world" });
+    return;
+  }
+  db.setSantaLocation(location);
   broadcastState();
   res.json(adminState());
 });

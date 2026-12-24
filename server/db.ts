@@ -1,13 +1,21 @@
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { DEFAULT_DURATION_MS, normalizeTeaserMode, type TeaserMode, type TrackerRow } from "./signal.js";
+import {
+  DEFAULT_DURATION_MS,
+  normalizeSantaLocation,
+  normalizeTeaserMode,
+  type SantaLocation,
+  type TeaserMode,
+  type TrackerRow,
+} from "./signal.js";
 
 export type SantaDb = {
   getRow: () => TrackerRow;
   start: (durationMs: number, now?: number) => TrackerRow;
   stop: (now?: number) => TrackerRow;
   setTeaserMode: (mode: TeaserMode, now?: number) => TrackerRow;
+  setSantaLocation: (location: SantaLocation, now?: number) => TrackerRow;
   close: () => void;
 };
 
@@ -25,11 +33,18 @@ function asTeaserMode(value: unknown): TeaserMode {
   return normalizeTeaserMode(value) ?? "far";
 }
 
+function asSantaLocation(value: unknown): SantaLocation {
+  return normalizeSantaLocation(value) ?? "north_pole";
+}
+
 function migrateTracker(db: DatabaseSync) {
   const columns = db.prepare("PRAGMA table_info(tracker)").all() as Array<{ name?: string }>;
   const names = new Set(columns.map((col) => col.name));
   if (!names.has("teaser_mode")) {
     db.exec("ALTER TABLE tracker ADD COLUMN teaser_mode TEXT NOT NULL DEFAULT 'far'");
+  }
+  if (!names.has("santa_location")) {
+    db.exec("ALTER TABLE tracker ADD COLUMN santa_location TEXT NOT NULL DEFAULT 'north_pole'");
   }
 }
 
@@ -47,6 +62,7 @@ export function openDb(dataDir: string): SantaDb {
       started_at INTEGER,
       duration_ms INTEGER NOT NULL DEFAULT ${DEFAULT_DURATION_MS},
       teaser_mode TEXT NOT NULL DEFAULT 'far',
+      santa_location TEXT NOT NULL DEFAULT 'north_pole',
       updated_at INTEGER NOT NULL
     );
   `);
@@ -56,12 +72,12 @@ export function openDb(dataDir: string): SantaDb {
   const existing = db.prepare("SELECT id FROM tracker WHERE id = 1").get();
   if (!existing) {
     db.prepare(
-      "INSERT INTO tracker (id, active, started_at, duration_ms, teaser_mode, updated_at) VALUES (1, 0, NULL, ?, 'far', ?)",
+      "INSERT INTO tracker (id, active, started_at, duration_ms, teaser_mode, santa_location, updated_at) VALUES (1, 0, NULL, ?, 'far', 'north_pole', ?)",
     ).run(DEFAULT_DURATION_MS, Date.now());
   }
 
   const selectStmt = db.prepare(
-    "SELECT active, started_at, duration_ms, teaser_mode, updated_at FROM tracker WHERE id = 1",
+    "SELECT active, started_at, duration_ms, teaser_mode, santa_location, updated_at FROM tracker WHERE id = 1",
   );
   const startStmt = db.prepare(
     "UPDATE tracker SET active = 1, started_at = ?, duration_ms = ?, updated_at = ? WHERE id = 1",
@@ -72,6 +88,9 @@ export function openDb(dataDir: string): SantaDb {
   const teaserModeStmt = db.prepare(
     "UPDATE tracker SET teaser_mode = ?, updated_at = ? WHERE id = 1",
   );
+  const santaLocationStmt = db.prepare(
+    "UPDATE tracker SET santa_location = ?, updated_at = ? WHERE id = 1",
+  );
 
   function getRow(): TrackerRow {
     const row = selectStmt.get() as
@@ -80,6 +99,7 @@ export function openDb(dataDir: string): SantaDb {
           started_at: number | bigint | null;
           duration_ms: number | bigint;
           teaser_mode: string | null;
+          santa_location: string | null;
           updated_at: number | bigint;
         }
       | undefined;
@@ -90,6 +110,7 @@ export function openDb(dataDir: string): SantaDb {
         durationMs: DEFAULT_DURATION_MS,
         updatedAt: Date.now(),
         teaserMode: "far",
+        santaLocation: "north_pole",
       };
     }
     return {
@@ -98,6 +119,7 @@ export function openDb(dataDir: string): SantaDb {
       durationMs: asNumber(row.duration_ms, DEFAULT_DURATION_MS),
       updatedAt: asNumber(row.updated_at),
       teaserMode: asTeaserMode(row.teaser_mode),
+      santaLocation: asSantaLocation(row.santa_location),
     };
   }
 
@@ -113,6 +135,10 @@ export function openDb(dataDir: string): SantaDb {
     },
     setTeaserMode(mode: TeaserMode, now = Date.now()) {
       teaserModeStmt.run(mode, now);
+      return getRow();
+    },
+    setSantaLocation(location: SantaLocation, now = Date.now()) {
+      santaLocationStmt.run(location, now);
       return getRow();
     },
     close() {

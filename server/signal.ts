@@ -3,12 +3,15 @@ import type { TeaserSnapshot } from "./teaser.js";
 
 export type TeaserMode = "far" | "close";
 
+export type SantaLocation = "north_pole" | "human_world";
+
 export type TrackerRow = {
   active: boolean;
   startedAt: number | null;
   durationMs: number;
   updatedAt: number;
   teaserMode?: TeaserMode;
+  santaLocation?: SantaLocation;
 };
 
 export function normalizeTeaserMode(value: unknown): TeaserMode | null {
@@ -16,12 +19,9 @@ export function normalizeTeaserMode(value: unknown): TeaserMode | null {
   return null;
 }
 
-export type SantaLocation = "north_pole" | "human_world";
-
-/** Public kids-facing location — derived only from standby vs ramp and admin teaser mode. */
-export function deriveSantaLocation(active: boolean, teaserMode: TeaserMode = "far"): SantaLocation {
-  if (active) return "human_world";
-  return teaserMode === "close" ? "human_world" : "north_pole";
+export function normalizeSantaLocation(value: unknown): SantaLocation | null {
+  if (value === "north_pole" || value === "human_world") return value;
+  return null;
 }
 
 export type LiveState = {
@@ -111,7 +111,7 @@ export function toLiveState(
     teaserPeak: active ? 0 : teaserSnap.teaserPeak,
     teaserFadeMs: active ? 0 : teaserSnap.teaserFadeMs,
     nextTeaserAt: active ? null : teaserSnap.nextTeaserAt,
-    location: deriveSantaLocation(active, row.teaserMode ?? "far"),
+    location: normalizeSantaLocation(row.santaLocation) ?? "north_pole",
   };
 }
 
