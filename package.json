@@ -1,9 +1,9 @@
 {
-  "name": "tomteradarn",
+  "name": "santa-radar",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Tomteradarn — Nordpolens radar för julafton",
+  "description": "Santa Radar — North Pole radar for Christmas Eve",
   "engines": {
     "node": ">=22"
   },

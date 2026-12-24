@@ -6,7 +6,7 @@ export function App() {
   const isAdmin = window.location.pathname === "/admin" || window.location.pathname.startsWith("/admin/");
 
   useEffect(() => {
-    document.title = isAdmin ? "Tomteradarn · Admin" : "Tomteradarn";
+    document.title = isAdmin ? "Santa Radar · Admin" : "Santa Radar";
     if (isAdmin) {
       let robots = document.querySelector('meta[name="robots"]');
       if (!robots) {

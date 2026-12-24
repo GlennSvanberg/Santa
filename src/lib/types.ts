@@ -1,12 +1,22 @@
+export type RadarPhase = "scanning" | "teaser" | "ramp" | "hold";
+
 export type LiveState = {
   active: boolean;
+  teaser: boolean;
   signal: number;
+  phase: RadarPhase;
+  label: string;
   startedAt: number | null;
   durationMs: number;
   elapsedMs: number;
   remainingMs: number;
   serverTime: number;
   connected: number;
+  teaserStartedAt: number | null;
+  teaserDurationMs: number;
+  teaserPeak: number;
+  teaserFadeMs: number;
+  nextTeaserAt: number | null;
 };
 
 export type StatusCopy = {

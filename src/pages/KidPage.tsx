@@ -8,10 +8,10 @@ import { statusFor } from "../lib/status";
 
 export function KidPage() {
   const { server, signal } = useLiveState();
-  const status = statusFor(server.active, signal);
+  const status = statusFor(server.active, server.teaser || (!server.active && signal >= 12), signal);
   const audioRef = useRef<ReturnType<typeof createRadarAudio> | null>(null);
-  const [armed, setArmed] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const soundOnRef = useRef(true);
+  const [soundOn, setSoundOn] = useState(true);
 
   useEffect(() => {
     audioRef.current = createRadarAudio();
@@ -19,49 +19,67 @@ export function KidPage() {
   }, []);
 
   useEffect(() => {
-    audioRef.current?.setSignal(signal, server.active);
-  }, [signal, server.active]);
+    audioRef.current?.setSignal(signal, { active: server.active, teaser: server.teaser });
+  }, [signal, server.active, server.teaser]);
 
-  const onToggleAudio = async () => {
+  useEffect(() => {
+    soundOnRef.current = soundOn;
+  }, [soundOn]);
+
+  useEffect(() => {
+    const unlock = () => {
+      if (!soundOnRef.current) return;
+      void audioRef.current?.unlock();
+    };
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("keydown", unlock);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("keydown", unlock);
+    };
+  }, []);
+
+  const onToggleSound = async () => {
     const audio = audioRef.current;
     if (!audio) return;
-    if (!armed) {
+    const next = !soundOn;
+    setSoundOn(next);
+    if (next) {
       await audio.unlock();
-      setArmed(true);
-      setMuted(false);
-      return;
+      audio.setMuted(false);
+    } else {
+      audio.setMuted(true);
     }
-    const next = !muted;
-    audio.setMuted(next);
-    setMuted(next);
   };
-
-  const buttonLabel = !armed ? "Aktivera" : muted ? "Ljud av" : "Ljud på";
 
   return (
     <div className={`kid-shell band-${status.band}`}>
       <Snowfall />
       <div className="starlight" aria-hidden="true" />
+      <button
+        type="button"
+        className={`sound-pill ${soundOn ? "on" : ""}`}
+        onClick={() => void onToggleSound()}
+        aria-pressed={soundOn}
+      >
+        {soundOn ? "Sound On" : "Sound Off"}
+      </button>
       <header className="kid-header">
-        <p className="eyebrow">NORDPOLEN LAB</p>
-        <h1>TOMTERADARN</h1>
-        <p className="model">MODELL NP-2026 • AKTIV</p>
+        <p className="eyebrow">NORTH POLE LAB</p>
+        <h1>SANTA RADAR</h1>
+        <p className="model">MODEL NP-2026 • ACTIVE</p>
       </header>
 
       <main className="kid-main">
-        <RadarScope signal={signal} active={server.active} />
-        <SignalMeter signal={server.active ? signal : 0} />
+        <RadarScope signal={signal} active={server.active} teaser={server.teaser} />
+        <SignalMeter signal={signal} />
         <section className="status-block" aria-live="polite">
           <p className="status-label">{status.label}</p>
           <p className="status-detail">{status.detail}</p>
         </section>
-        <button type="button" className={`hw-btn ${armed && !muted ? "live" : ""}`} onClick={() => void onToggleAudio()}>
-          <span className="hw-led" />
-          {buttonLabel}
-        </button>
       </main>
 
-      <footer className="kid-footer">© 2026 Nordpolen Lab</footer>
+      <footer className="kid-footer">© 2026 North Pole Lab</footer>
     </div>
   );
 }

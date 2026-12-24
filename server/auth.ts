@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 
-const COOKIE_NAME = "tomte_admin";
+const COOKIE_NAME = "santa_admin";
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
 export type AuthConfig = {
@@ -19,10 +19,10 @@ export function loadAuthConfig(): AuthConfig {
   if (!adminPassword) {
     if (isProduction) {
       setupError =
-        "ADMIN_PASSWORD saknas. Sätt miljövariabeln innan föräldrapanelen kan användas.";
+        "ADMIN_PASSWORD is missing. Set the environment variable before the admin panel can be used.";
     } else {
       console.warn(
-        "[tomteradarn] ADMIN_PASSWORD saknas. Sätt den i .env (se .env.example). Admin-inloggning är avstängd.",
+        "[santa-radar] ADMIN_PASSWORD is missing. Set it in .env (see .env.example). Admin login is disabled.",
       );
     }
   }
@@ -31,12 +31,12 @@ export function loadAuthConfig(): AuthConfig {
     if (isProduction) {
       setupError =
         setupError ??
-        "SESSION_SECRET saknas. Sätt en lång slumpmässig sträng innan föräldrapanelen kan användas.";
+        "SESSION_SECRET is missing. Set a long random string before the admin panel can be used.";
       sessionSecret = crypto.randomBytes(32).toString("hex");
     } else {
       sessionSecret = crypto.randomBytes(32).toString("hex");
       console.warn(
-        "[tomteradarn] SESSION_SECRET saknas. Använder en tillfällig nyckel för lokal utveckling.",
+        "[santa-radar] SESSION_SECRET is missing. Using a temporary key for local development.",
       );
     }
   }

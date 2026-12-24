@@ -1,7 +1,7 @@
 type AudioHandle = {
   unlock: () => Promise<void>;
   setMuted: (muted: boolean) => void;
-  setSignal: (signal: number, active: boolean) => void;
+  setSignal: (signal: number, mode: { active: boolean; teaser: boolean }) => void;
   dispose: () => void;
 };
 
@@ -15,6 +15,7 @@ export function createRadarAudio(): AudioHandle {
   let muted = false;
   let signal = 0;
   let active = false;
+  let teaser = false;
   let pingTimer: number | null = null;
   let bellTimer: number | null = null;
   let lastHere = false;
@@ -37,19 +38,20 @@ export function createRadarAudio(): AudioHandle {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     const level = Math.min(1, signal / 100);
-    const freq = 620 + level * 380;
+    const freq = teaser && !active ? 540 + level * 180 : 620 + level * 380;
     osc.type = "sine";
     osc.frequency.setValueAtTime(freq, t);
     osc.frequency.exponentialRampToValueAtTime(freq * 0.72, t + 0.18);
     gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.55 + level * 0.25, t + 0.012);
+    const amp = teaser && !active ? 0.28 + level * 0.18 : 0.55 + level * 0.25;
+    gain.gain.exponentialRampToValueAtTime(amp, t + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
     osc.connect(gain);
     gain.connect(master);
     osc.start(t);
     osc.stop(t + 0.24);
 
-    if (typeof navigator !== "undefined" && navigator.vibrate && signal >= 25) {
+    if (typeof navigator !== "undefined" && navigator.vibrate && active && signal >= 25) {
       const pulse = signal >= 80 ? 28 : signal >= 55 ? 18 : 10;
       navigator.vibrate(pulse);
     }
@@ -71,7 +73,7 @@ export function createRadarAudio(): AudioHandle {
   };
 
   const chime = () => {
-    if (!ctx || muted || !unlocked) return;
+    if (!ctx || muted || !unlocked || !active) return;
     const t = ctx.currentTime;
     const notes = signal >= 80 ? [76, 79, 83] : [72, 76];
     notes.forEach((n, i) => bell(midiToHz(n), t + i * 0.07, 0.45, 0.12));
@@ -88,8 +90,8 @@ export function createRadarAudio(): AudioHandle {
 
   const schedulePing = () => {
     if (pingTimer != null) window.clearTimeout(pingTimer);
-    const level = active ? Math.min(1, signal / 100) : 0;
-    const interval = active ? 2200 - level * 1650 : 2800;
+    const level = active ? Math.min(1, signal / 100) : teaser ? Math.min(1, signal / 100) : 0;
+    const interval = active ? 2200 - level * 1650 : teaser ? 1600 : 3200;
     pingTimer = window.setTimeout(() => {
       ping();
       schedulePing();
@@ -109,8 +111,7 @@ export function createRadarAudio(): AudioHandle {
   return {
     async unlock() {
       await ensure();
-      muted = false;
-      if (master) master.gain.value = 0.18;
+      if (master) master.gain.value = muted ? 0 : 0.18;
       schedulePing();
       scheduleBell();
     },
@@ -122,14 +123,15 @@ export function createRadarAudio(): AudioHandle {
         scheduleBell();
       }
     },
-    setSignal(nextSignal: number, nextActive: boolean) {
+    setSignal(nextSignal: number, mode: { active: boolean; teaser: boolean }) {
       signal = nextSignal;
-      active = nextActive;
-      if (nextActive && nextSignal >= 100 && !lastHere) {
+      active = mode.active;
+      teaser = mode.teaser;
+      if (mode.active && nextSignal >= 100 && !lastHere) {
         lastHere = true;
         hereChord();
       }
-      if (!nextActive || nextSignal < 100) lastHere = false;
+      if (!mode.active || nextSignal < 100) lastHere = false;
       if (unlocked && !muted) {
         schedulePing();
         scheduleBell();

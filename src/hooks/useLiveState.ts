@@ -4,13 +4,21 @@ import type { LiveState } from "../lib/types";
 
 const EMPTY: LiveState = {
   active: false,
+  teaser: false,
   signal: 0,
+  phase: "scanning",
+  label: "SCANNING...",
   startedAt: null,
   durationMs: 60_000,
   elapsedMs: 0,
   remainingMs: 0,
   serverTime: Date.now(),
   connected: 0,
+  teaserStartedAt: null,
+  teaserDurationMs: 0,
+  teaserPeak: 0,
+  teaserFadeMs: 0,
+  nextTeaserAt: null,
 };
 
 export function useLiveState() {

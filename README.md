@@ -1,51 +1,57 @@
-# Tomteradarn
+# Santa Radar
 
-Nordpolens radar för julafton — `santa.glennsvanberg.se`.
+North Pole radar for Christmas Eve — `santa.glennsvanberg.se`.
 
-Barnskärmen på `/` visar en gemensam tomtesignal i realtid. Föräldrapanelen på `/admin` startar en automatisk upptrappning från 0 % till 100 %.
+The kid screen at `/` shows a shared live Santa signal. The radar is always on. While the parent has not started the real ramp, every device shares the same ambient teaser blips. The parent panel at `/admin` starts an automatic climb from a quiet scan up to 100%.
 
-## Lokalt
+## Local
 
 ```bash
 cp .env.example .env
-# Fyll i ADMIN_PASSWORD och SESSION_SECRET i .env
+# Fill in ADMIN_PASSWORD and SESSION_SECRET in .env
 npm install
 npm run dev
 ```
 
-API och Vite körs tillsammans. Öppna `http://localhost:5173` för barnskärmen och `http://localhost:5173/admin` för panelen.
+The API and Vite run together. Open `http://localhost:5173` for the kid screen and `http://localhost:5173/admin` for the panel.
 
-Produktion lokalt:
+Local production:
 
 ```bash
 npm run build
-ADMIN_PASSWORD='byt-mig' SESSION_SECRET='byt-mig-också' npm start
+ADMIN_PASSWORD='change-me' SESSION_SECRET='change-me-too' npm start
 ```
 
-Servern lyssnar på `0.0.0.0:3000`.
+The server listens on `0.0.0.0:3000`.
 
-## Miljövariabler
+## Environment variables
 
-| Variabel | Krävs | Beskrivning |
+| Variable | Required | Description |
 | --- | --- | --- |
-| `ADMIN_PASSWORD` | Ja i produktion | Lösenord/PIN till `/admin`. Hårdkodas aldrig i källkoden. |
-| `SESSION_SECRET` | Ja i produktion | Hemlighet för signerad sessionscookie. |
-| `PORT` | Nej | Standard `3000`. |
-| `DATA_DIR` | Nej | Katalog för `santa.db`. Standard `./data` lokalt och `/data` i Docker. |
-| `NODE_ENV` | Nej | Sätt `production` i drift. |
+| `ADMIN_PASSWORD` | Yes in production | Password/PIN for `/admin`. Never hardcode it in source. |
+| `SESSION_SECRET` | Yes in production | Secret for the signed session cookie. |
+| `PORT` | No | Defaults to `3000`. |
+| `DATA_DIR` | No | Directory for `santa.db`. Defaults to `./data` locally and `/data` in Docker. |
+| `NODE_ENV` | No | Set `production` in deployment. |
+| `TEASER_IDLE_MIN_MS` | No | Minimum quiet gap between ambient teasers. Default `20000`. |
+| `TEASER_IDLE_MAX_MS` | No | Maximum quiet gap between ambient teasers. Default `45000`. |
+| `TEASER_PULSE_MIN_MS` | No | Shortest teaser pulse. Default `5000`. |
+| `TEASER_PULSE_MAX_MS` | No | Longest teaser pulse. Default `9000`. |
 
-Om `ADMIN_PASSWORD` saknas i produktion startar barnskärmen ändå, men admin-API:t svarar med ett tydligt svenskt felmeddelande.
+If `ADMIN_PASSWORD` is missing in production, the kid screen still starts, but the admin API returns a clear English error.
 
 ## Coolify / VPS
 
-1. Skapa en ny tjänst från det här repot (Dockerfile).
-2. Lägg till en persistent volym monterad på `/data`.
-3. Sätt `ADMIN_PASSWORD` och `SESSION_SECRET`.
-4. Exponera port `3000` och peka `santa.glennsvanberg.se` mot tjänsten (HTTPS).
+1. Create a new service from this repo (Dockerfile).
+2. Add a persistent volume mounted at `/data`.
+3. Set `ADMIN_PASSWORD` and `SESSION_SECRET`.
+4. Expose port `3000` and point `santa.glennsvanberg.se` at the service (HTTPS).
 5. Healthcheck: `GET /api/health`.
 
-`docker compose up --build` fungerar också. SQLite-filen ligger i volymen `santa-data`.
+`docker compose up --build` also works. The SQLite file lives in the `santa-data` volume.
 
-## Så funkar signalen
+## How the signal works
 
-Tillståndet sparas i SQLite som `active`, `started_at`, `duration_ms` och `updated_at`. Live-signalen räknas från `Date.now() - started_at`, så en omstart mitt i upptrappningen återställer rätt läge. **Starta** trappar upp under vald tid (30/60/120/180 s) och håller 100 % tills **Stoppa**. **Stoppa** nollställer alla barnskärmar direkt.
+SQLite stores `active`, `started_at`, `duration_ms`, and `updated_at`. The live ramp is computed from `Date.now() - started_at`, so a restart mid-ramp restores the correct level. **Start** climbs over the chosen duration (30/60/120/180 s) and holds 100% until **Stop**. **Stop** returns every kid screen to always-on ambient teaser scanning.
+
+While `active` is false, the server broadcasts a synchronized teaser cycle on `/api/stream`: mostly `SCANNING...` at 0–10%, then a brief distant blip that swells to about 22–48% (`FAINT SIGNAL` or `NEARBY?`) and fades. Teasers never reach `VERY CLOSE` or `SANTA IS HERE!`.

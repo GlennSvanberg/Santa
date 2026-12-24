@@ -59,7 +59,7 @@ async function assertClean(page: Page, label: string) {
 
 async function main() {
   fs.mkdirSync(ARTIFACTS, { recursive: true });
-  const dataDir = fs.mkdtempSync("/tmp/tomte-shot-");
+  const dataDir = fs.mkdtempSync("/tmp/santa-shot-");
   const child: ChildProcess = spawn("node", ["dist-server/index.js"], {
     env: {
       ...process.env,
@@ -68,6 +68,10 @@ async function main() {
       NODE_ENV: "production",
       ADMIN_PASSWORD: PASSWORD,
       SESSION_SECRET: "screenshot-session-secret-value",
+      TEASER_IDLE_MIN_MS: "1800",
+      TEASER_IDLE_MAX_MS: "2200",
+      TEASER_PULSE_MIN_MS: "7000",
+      TEASER_PULSE_MAX_MS: "8000",
     },
     stdio: "inherit",
   });
@@ -90,18 +94,38 @@ async function main() {
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
     attach(mobile);
     await mobile.goto(`${BASE}/`, { waitUntil: "load" });
-    await sleep(400);
-    await assertClean(mobile, "kid-standby");
-    await mobile.screenshot({ path: path.join(ARTIFACTS, "kid-standby-390.png") });
+    await sleep(500);
+    const activate = await mobile.locator("text=Activate").count();
+    if (activate) throw new Error("Activate button should be gone");
+    const sweep = await mobile.locator(".radar-sweep").count();
+    if (!sweep) throw new Error("radar sweep missing");
+    await mobile.waitForSelector("text=SCANNING...");
+    await assertClean(mobile, "kid-scanning");
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "en-kid-scanning-390.png") });
+
+    for (let i = 0; i < 80; i++) {
+      const state = (await (await fetch(`${BASE}/api/state`)).json()) as { teaser: boolean; label: string; signal: number };
+      if (state.teaser && (state.label === "FAINT SIGNAL" || state.label === "NEARBY?")) break;
+      await sleep(150);
+    }
+    await sleep(250);
+    await mobile.waitForFunction(() => {
+      const text = document.body.innerText;
+      return text.includes("FAINT SIGNAL") || text.includes("NEARBY?");
+    });
+    await assertClean(mobile, "kid-teaser");
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "en-kid-teaser-390.png") });
 
     await mobile.goto(`${BASE}/admin`, { waitUntil: "load" });
     await sleep(300);
     await assertClean(mobile, "admin-login");
-    await mobile.screenshot({ path: path.join(ARTIFACTS, "admin-login-390.png") });
-
+    await mobile.waitForSelector("text=Admin Login");
     await mobile.fill("#password", PASSWORD);
     await mobile.click("button[type=submit]");
-    await mobile.waitForSelector("text=Starta");
+    await mobile.waitForSelector("text=Start");
+    await mobile.waitForSelector("text=Standby · Teaser blips active");
+    await assertClean(mobile, "admin-panel");
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "en-admin-panel-390.png") });
 
     const login = await fetch(`${BASE}/api/admin/login`, {
       method: "POST",
@@ -109,8 +133,11 @@ async function main() {
       body: JSON.stringify({ password: PASSWORD }),
     });
     const cookie = (login.headers.getSetCookie?.()[0] || login.headers.get("set-cookie") || "").split(";")[0];
+    const setCookie = login.headers.get("set-cookie") || "";
+    if (!setCookie.toLowerCase().includes("httponly") || !setCookie.toLowerCase().includes("samesite=lax")) {
+      throw new Error(`cookie flags missing: ${setCookie}`);
+    }
 
-    // 30s ramp: ease-in 45% around ~16s. Use 30s and wait until signal ~45.
     await fetch(`${BASE}/api/admin/start`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: cookie },
@@ -122,19 +149,17 @@ async function main() {
     await kid.goto(`${BASE}/`, { waitUntil: "load" });
 
     for (let i = 0; i < 80; i++) {
-      const state = (await (await fetch(`${BASE}/api/state`)).json()) as { signal: number };
-      if (state.signal >= 43 && state.signal <= 50) break;
+      const state = (await (await fetch(`${BASE}/api/state`)).json()) as { signal: number; active: boolean };
+      if (state.active && state.signal >= 43 && state.signal <= 55) break;
       await sleep(250);
     }
     await sleep(200);
     await assertClean(kid, "kid-approaching");
-    await kid.screenshot({ path: path.join(ARTIFACTS, "kid-approaching-390.png") });
+    await kid.screenshot({ path: path.join(ARTIFACTS, "en-kid-approaching-390.png") });
 
     await mobile.reload({ waitUntil: "load" });
-    await mobile.waitForSelector("text=Stoppa");
-    await sleep(200);
-    await assertClean(mobile, "admin-panel");
-    await mobile.screenshot({ path: path.join(ARTIFACTS, "admin-panel-390.png") });
+    await mobile.waitForSelector("text=ACTIVE RAMP");
+    await mobile.waitForSelector("text=Stop");
 
     for (let i = 0; i < 80; i++) {
       const state = (await (await fetch(`${BASE}/api/state`)).json()) as { signal: number };
@@ -142,15 +167,20 @@ async function main() {
       await sleep(250);
     }
     await sleep(300);
+    await kid.waitForSelector("text=SANTA IS HERE!");
     await assertClean(kid, "kid-here");
-    await kid.screenshot({ path: path.join(ARTIFACTS, "kid-here-390.png") });
+    await kid.screenshot({ path: path.join(ARTIFACTS, "en-kid-here-390.png") });
 
-    const desktop = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const desktop = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
     attach(desktop);
     await desktop.goto(`${BASE}/`, { waitUntil: "load" });
     await sleep(400);
     await assertClean(desktop, "kid-desktop");
-    await desktop.screenshot({ path: path.join(ARTIFACTS, "kid-desktop-1280.png") });
+    await desktop.screenshot({ path: path.join(ARTIFACTS, "en-kid-desktop-1280.png") });
+
+    await fetch(`${BASE}/api/admin/stop`, { method: "POST", headers: { Cookie: cookie } });
+    const stopped = (await (await fetch(`${BASE}/api/state`)).json()) as { active: boolean };
+    if (stopped.active) throw new Error("stop should clear active ramp");
 
     await browser.close();
 

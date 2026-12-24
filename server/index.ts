@@ -16,6 +16,7 @@ import {
 import { openDb } from "./db.js";
 import { clientIp, LoginRateLimiter } from "./rateLimit.js";
 import { normalizeDurationMs, toLiveState } from "./signal.js";
+import { TeaserEngine } from "./teaser.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
@@ -45,6 +46,7 @@ const DATA_DIR = process.env.DATA_DIR || (process.env.NODE_ENV === "production" 
 const auth = loadAuthConfig();
 const db = openDb(DATA_DIR);
 const limiter = new LoginRateLimiter();
+const teaser = new TeaserEngine();
 const sseClients = new Set<Response>();
 
 function isSecureRequest(req: Request): boolean {
@@ -54,8 +56,10 @@ function isSecureRequest(req: Request): boolean {
   return false;
 }
 
-function liveState() {
-  return toLiveState(db.getRow(), sseClients.size);
+function liveState(now = Date.now()) {
+  const row = db.getRow();
+  const snap = row.active ? undefined : teaser.snapshot(now);
+  return toLiveState(row, sseClients.size, now, snap);
 }
 
 function sendSse(res: Response, event: string, data: unknown) {
@@ -81,7 +85,7 @@ function requireAdmin(req: Request, res: Response, next: NextFunction) {
   }
   const cookie = readSessionCookie(req.headers.cookie);
   if (!verifySessionCookieValue(cookie, auth.sessionSecret)) {
-    res.status(401).json({ error: "Ej inloggad" });
+    res.status(401).json({ error: "Not signed in" });
     return;
   }
   next();
@@ -105,7 +109,7 @@ app.use((req, res, next) => {
 app.get("/api/health", (_req, res) => {
   try {
     db.getRow();
-    res.json({ ok: true, service: "tomteradarn" });
+    res.json({ ok: true, service: "santa-radar" });
   } catch {
     res.status(500).json({ ok: false });
   }
@@ -149,7 +153,7 @@ app.post("/api/admin/login", (req, res) => {
   }
   if (!auth.adminPassword) {
     res.status(503).json({
-      error: "ADMIN_PASSWORD saknas. Sätt miljövariabeln för lokal utveckling (se .env.example).",
+      error: "ADMIN_PASSWORD is missing. Set the environment variable for local development (see .env.example).",
     });
     return;
   }
@@ -158,13 +162,13 @@ app.post("/api/admin/login", (req, res) => {
   const gate = limiter.check(ip);
   if (!gate.ok) {
     res.setHeader("Retry-After", String(gate.retryAfterSec));
-    res.status(429).json({ error: "För många försök. Vänta en stund." });
+    res.status(429).json({ error: "Too many attempts. Please wait a moment." });
     return;
   }
 
   const password = typeof req.body?.password === "string" ? req.body.password : "";
   if (!passwordsMatch(password, auth.adminPassword)) {
-    res.status(401).json({ error: "Fel lösenord" });
+    res.status(401).json({ error: "Wrong password" });
     return;
   }
 
@@ -204,6 +208,7 @@ app.get("/api/admin/status", requireAdmin, (_req, res) => {
 
 app.post("/api/admin/start", requireAdmin, (req, res) => {
   const durationMs = normalizeDurationMs(req.body?.durationMs);
+  teaser.cancel();
   db.start(durationMs);
   broadcastState();
   res.json(liveState());
@@ -211,6 +216,7 @@ app.post("/api/admin/start", requireAdmin, (req, res) => {
 
 app.post("/api/admin/stop", requireAdmin, (_req, res) => {
   db.stop();
+  teaser.cancel();
   broadcastState();
   res.json(liveState());
 });
@@ -240,7 +246,7 @@ app.use((req, res, next) => {
   }
   const index = path.join(distDir, "index.html");
   if (!fs.existsSync(index)) {
-    res.status(503).type("text/plain").send("Tomteradarn byggs. Kör npm run build.");
+    res.status(503).type("text/plain").send("Santa Radar is still building. Run npm run build.");
     return;
   }
   if (req.path === "/admin" || req.path.startsWith("/admin/")) {
@@ -251,18 +257,19 @@ app.use((req, res, next) => {
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   console.error(err);
-  res.status(500).json({ error: "Internt fel" });
+  res.status(500).json({ error: "Internal error" });
 });
 
 const server = http.createServer(app);
 
 const tick = setInterval(() => {
+  if (!db.getRow().active) teaser.snapshot();
   if (sseClients.size > 0) broadcastState();
 }, 250);
 
 server.listen(PORT, "0.0.0.0", () => {
-  console.log(`[tomteradarn] lyssnar på 0.0.0.0:${PORT}  data=${DATA_DIR}`);
-  if (auth.setupError) console.warn(`[tomteradarn] ${auth.setupError}`);
+  console.log(`[santa-radar] listening on 0.0.0.0:${PORT}  data=${DATA_DIR}`);
+  if (auth.setupError) console.warn(`[santa-radar] ${auth.setupError}`);
 });
 
 function shutdown() {
