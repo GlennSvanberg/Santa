@@ -168,6 +168,7 @@ async function main() {
     await mobile.waitForSelector("text=Standby signal");
     await mobile.waitForSelector("text=Far (0–19%)");
     await mobile.waitForSelector("text=Closer (0–45%)");
+    await mobile.waitForSelector("text=High (30–60%)");
     await mobile.waitForSelector("text=Alerts still fire only on real START (>20%)");
     await mobile.waitForSelector("text=Alerts:");
     await mobile.waitForSelector("text=Send Test Alert");
@@ -232,6 +233,77 @@ async function main() {
     await assertClean(kidCloser, "kid-closer");
     await kidCloser.screenshot({ path: path.join(ARTIFACTS, "kid-closer-blip-390.png") });
     await kidCloser.close();
+
+    await mobile.click('button.preset:has-text("High (30–60%)")');
+    await mobile.waitForSelector("text=Standby · High (30–60%)");
+    await mobile.waitForSelector('button.preset.selected:has-text("High (30–60%)")');
+    const highButtons = await mobile.locator(".preset-row.three .preset").count();
+    if (highButtons !== 3) throw new Error(`expected 3 standby buttons, got ${highButtons}`);
+    const highLayout = await mobile.evaluate(() => {
+      const row = document.querySelector(".preset-row.three");
+      if (!row) return { ok: false, reason: "missing three-column standby row" };
+      const buttons = [...row.querySelectorAll("button.preset")].map((btn) => {
+        const box = btn.getBoundingClientRect();
+        return {
+          text: (btn.textContent || "").trim(),
+          width: box.width,
+          height: box.height,
+          left: box.left,
+          right: box.right,
+          overflow: btn.scrollWidth > btn.clientWidth + 1,
+        };
+      });
+      return { ok: true, buttons, rowWidth: row.getBoundingClientRect().width };
+    });
+    if (!highLayout.ok) throw new Error(highLayout.reason);
+    for (const btn of highLayout.buttons ?? []) {
+      if (btn.height < 44) throw new Error(`standby button too short: ${JSON.stringify(btn)}`);
+      if (btn.overflow) throw new Error(`standby button clipped: ${JSON.stringify(btn)}`);
+      if (btn.left < 0 || btn.right > 390) throw new Error(`standby button offscreen: ${JSON.stringify(btn)}`);
+    }
+    let highReady = false;
+    for (let i = 0; i < 40; i++) {
+      const state = (await (await fetch(`${BASE}/api/state`)).json()) as { signal: number; active: boolean };
+      if (!state.active && state.signal >= 30 && state.signal <= 60) {
+        highReady = true;
+        break;
+      }
+      await sleep(120);
+    }
+    if (!highReady) throw new Error("high mode did not enter 30-60% for admin screenshot");
+    await sleep(200);
+    await assertClean(mobile, "admin-high");
+    await mobile.screenshot({ path: path.join(ARTIFACTS, "admin-high-standby-390.png") });
+
+    const kidHigh = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+    attach(kidHigh);
+    await kidHigh.goto(`${BASE}/`, { waitUntil: "load" });
+    await kidHigh.waitForSelector("text=HUMAN WORLD");
+    await pauseHumanWorldBlink(kidHigh);
+    let kidHighReady = false;
+    for (let i = 0; i < 40; i++) {
+      const state = (await (await fetch(`${BASE}/api/state`)).json()) as { signal: number; active: boolean };
+      if (!state.active && state.signal >= 30 && state.signal <= 60) {
+        kidHighReady = true;
+        break;
+      }
+      await sleep(120);
+    }
+    if (!kidHighReady) throw new Error("high mode did not enter 30-60% for kid screenshot");
+    await sleep(250);
+    const kidHighText = await kidHigh.locator("body").innerText();
+    if (kidHighText.includes("High (30") || kidHighText.includes("Closer") || kidHighText.includes("Far (0")) {
+      throw new Error("kid screen must not reveal standby teaser mode");
+    }
+    const kidPct = await kidHigh.locator(".meter-head strong").innerText();
+    const kidPctValue = Number(kidPct.replace("%", ""));
+    if (!(kidPctValue >= 30 && kidPctValue <= 60)) {
+      throw new Error(`kid high screenshot signal should be 30-60, got ${kidPct}`);
+    }
+    await kidHigh.waitForSelector("text=Notify Me");
+    await assertClean(kidHigh, "kid-high");
+    await kidHigh.screenshot({ path: path.join(ARTIFACTS, "kid-high-standby-390.png") });
+    await kidHigh.close();
 
     await mobile.click('button.preset:has-text("Far (0–19%)")');
     await mobile.waitForSelector("text=Standby · Far (0–19%)");

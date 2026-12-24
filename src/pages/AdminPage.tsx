@@ -11,7 +11,7 @@ const PRESETS = [
   { label: "180 s", ms: 180_000 },
 ];
 
-type TeaserMode = "far" | "close";
+type TeaserMode = "far" | "close" | "high";
 
 type AdminStatus = LiveState & {
   updatedAt?: number;
@@ -23,6 +23,7 @@ type AdminStatus = LiveState & {
 const TEASER_MODES: Array<{ mode: TeaserMode; label: string }> = [
   { mode: "far", label: "Far (0–19%)" },
   { mode: "close", label: "Closer (0–45%)" },
+  { mode: "high", label: "High (30–60%)" },
 ];
 
 const SANTA_LOCATIONS: Array<{ location: SantaLocation; label: string }> = [
@@ -40,7 +41,8 @@ export function AdminPage() {
   const [now, setNow] = useState(Date.now());
   const [testBusy, setTestBusy] = useState(false);
   const [testResult, setTestResult] = useState<string | null>(null);
-  const teaserMode: TeaserMode = status?.teaserMode === "close" ? "close" : "far";
+  const teaserMode: TeaserMode =
+    status?.teaserMode === "high" ? "high" : status?.teaserMode === "close" ? "close" : "far";
   const santaLocation: SantaLocation = status?.location === "human_world" ? "human_world" : "north_pole";
 
   const refresh = useCallback(async () => {
@@ -252,12 +254,17 @@ export function AdminPage() {
   const remaining = status?.active ? Math.max(0, (status.durationMs ?? 0) - elapsed) : 0;
   const modeLabel = status?.active
     ? "ACTIVE RAMP"
-    : teaserMode === "close"
-      ? "Standby · Closer (0–45%)"
-      : "Standby · Far (0–19%)";
-  const idleHint = status?.teaser
-    ? "Idle — occasional teaser blip right now"
-    : "Idle — next teaser soon";
+    : teaserMode === "high"
+      ? "Standby · High (30–60%)"
+      : teaserMode === "close"
+        ? "Standby · Closer (0–45%)"
+        : "Standby · Far (0–19%)";
+  const idleHint =
+    teaserMode === "high"
+      ? "Idle — high standby signal"
+      : status?.teaser
+        ? "Idle — occasional teaser blip right now"
+        : "Idle — next teaser soon";
 
   return (
     <div className="admin-shell">
@@ -326,7 +333,7 @@ export function AdminPage() {
             ))}
           </div>
           <p className="admin-label ramp-label">Standby signal</p>
-          <div className="preset-row two">
+          <div className="preset-row three">
             {TEASER_MODES.map((option) => (
               <button
                 key={option.mode}

@@ -1,4 +1,4 @@
-export type TeaserMode = "far" | "close";
+export type TeaserMode = "far" | "close" | "high";
 
 export type TeaserConfig = {
   idleMinMs: number;
@@ -44,6 +44,9 @@ export const CLOSE_DEFAULTS: TeaserConfig = {
   peakMax: 45,
 };
 
+export const HIGH_FLOOR = 30;
+export const HIGH_CEILING = 60;
+
 function envNumber(name: string, fallback: number): number {
   const raw = process.env[name];
   if (raw == null || raw.trim() === "") return fallback;
@@ -79,11 +82,40 @@ function smoothstep(t: number): number {
   return x * x * (3 - 2 * x);
 }
 
+function clampHigh(value: number): number {
+  return Math.min(HIGH_CEILING, Math.max(HIGH_FLOOR, Math.round(value * 10) / 10));
+}
+
 /** Quiet scanning wobbles gently near 0% between teaser blips. */
 export function idleSignal(now: number, mode: TeaserMode = "far"): number {
+  if (mode === "high") return highStandbySignal(now);
   const wobble = 0.5 + 0.5 * Math.sin(now / 1700);
   const amplitude = mode === "close" ? 7.6 : 2.8;
   return Math.round(wobble * amplitude * 10) / 10;
+}
+
+/**
+ * Continuous high standby: organic breathing between 30–60%, with occasional
+ * surges that peak near 50–60% and ease back toward 30–38%.
+ */
+export function highStandbySignal(now: number, origin = 0): number {
+  const t = Math.max(0, now - origin);
+  const breath = 0.5 + 0.5 * Math.sin((t / 4800) * Math.PI * 2);
+  const wobble = 0.5 + 0.5 * Math.sin((t / 1700) * Math.PI * 2 + 1.1);
+  const drift = 0.5 + 0.5 * Math.sin((t / 11_300) * Math.PI * 2 + 0.4);
+
+  const cycle = 8_600;
+  const phase = (t % cycle) / cycle;
+  let surge = 0;
+  if (phase > 0.42 && phase < 0.78) {
+    const u = (phase - 0.42) / 0.36;
+    surge = smoothstep(Math.sin(u * Math.PI));
+  }
+
+  let value = 31.2 + breath * 8.4 + wobble * 3.6 + drift * 2.2;
+  const surgePeak = 54 + drift * 5;
+  value += surge * Math.max(0, surgePeak - value);
+  return clampHigh(value);
 }
 
 export function pulseEnvelope(pulse: Pulse, now: number): number {
@@ -102,6 +134,7 @@ export class TeaserEngine {
   private pulse: Pulse | null = null;
   private mode: TeaserMode;
   private config: TeaserConfig;
+  private highOrigin: number;
   private readonly overrideConfig: TeaserConfig | null;
 
   constructor(
@@ -113,6 +146,7 @@ export class TeaserEngine {
     this.mode = mode;
     this.overrideConfig = config ?? null;
     this.config = config ?? loadTeaserConfig(mode);
+    this.highOrigin = now;
     this.idleUntil = now + Math.round(lerp(5_000, 10_000, this.rng()));
   }
 
@@ -121,7 +155,7 @@ export class TeaserEngine {
   }
 
   setMode(mode: TeaserMode, now = Date.now()) {
-    if (mode !== "far" && mode !== "close") return;
+    if (mode !== "far" && mode !== "close" && mode !== "high") return;
     const previous = this.mode;
     this.mode = mode;
     if (!this.overrideConfig) {
@@ -132,6 +166,10 @@ export class TeaserEngine {
       this.config = this.overrideConfig;
     }
     this.pulse = null;
+    if (mode === "high") {
+      this.highOrigin = now;
+      return;
+    }
     if (previous !== "close" && mode === "close") {
       this.idleUntil = now + Math.round(lerp(2_000, 5_000, this.rng()));
       return;
@@ -141,10 +179,26 @@ export class TeaserEngine {
 
   cancel(now = Date.now()) {
     this.pulse = null;
+    if (this.mode === "high") {
+      this.highOrigin = now;
+      return;
+    }
     this.idleUntil = now + this.nextIdleMs();
   }
 
   snapshot(now = Date.now()): TeaserSnapshot {
+    if (this.mode === "high") {
+      return {
+        teaser: true,
+        signal: highStandbySignal(now, this.highOrigin),
+        teaserStartedAt: null,
+        teaserDurationMs: 0,
+        teaserPeak: 0,
+        teaserFadeMs: 0,
+        nextTeaserAt: null,
+      };
+    }
+
     if (this.pulse && now >= this.pulse.start + this.pulse.durationMs) {
       this.pulse = null;
       this.idleUntil = now + this.nextIdleMs();

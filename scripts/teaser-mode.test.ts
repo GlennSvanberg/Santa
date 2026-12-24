@@ -8,10 +8,14 @@ import { maybeNotifyRamp, openPushStore } from "../server/push.ts";
 import {
   CLOSE_DEFAULTS,
   DEFAULTS,
+  HIGH_CEILING,
+  HIGH_FLOOR,
+  highStandbySignal,
   idleSignal,
   TeaserEngine,
   type TeaserMode,
 } from "../server/teaser.ts";
+import { normalizeTeaserMode } from "../server/signal.ts";
 
 function assert(cond: unknown, msg: string): asserts cond {
   if (!cond) throw new Error(msg);
@@ -115,6 +119,40 @@ async function main() {
   assert(sawHigh, `close should produce peaks up to 45, peaks=${closePeaks.join(",")}`);
   assert(maxSignal(closeEngine, 0, 180_000) <= 45, "close never exceeds 45%");
 
+  assert(normalizeTeaserMode("high") === "high", "normalize accepts high");
+  assert(normalizeTeaserMode("near") == null, "normalize rejects invalid modes");
+  assert(HIGH_FLOOR === 30 && HIGH_CEILING === 60, "high band is 30-60");
+
+  const highEngine = new TeaserEngine(undefined, 0, rng, "high");
+  let highMin = 100;
+  let highMax = 0;
+  let sawHighLow = false;
+  let sawHighPeak = false;
+  for (let t = 0; t <= 90_000; t += 40) {
+    const snap = highEngine.snapshot(t);
+    highMin = Math.min(highMin, snap.signal);
+    highMax = Math.max(highMax, snap.signal);
+    assert(snap.signal >= 30, `high signal never below 30, got ${snap.signal} at ${t}`);
+    assert(snap.signal <= 60, `high signal never above 60, got ${snap.signal} at ${t}`);
+    assert(snap.teaser === true, "high standby stays in teaser");
+    assert(snap.teaserStartedAt == null, "high mode is continuous, not a discrete blip");
+    if (snap.signal >= 30 && snap.signal <= 38) sawHighLow = true;
+    if (snap.signal >= 50 && snap.signal <= 60) sawHighPeak = true;
+  }
+  assert(sawHighLow, `high should ease toward 30-38, min=${highMin}`);
+  assert(sawHighPeak, `high should surge toward 50-60, max=${highMax}`);
+  assert(highMin >= 30 && highMax <= 60, `high stayed in band ${highMin}-${highMax}`);
+
+  const highIdle = idleSignal(1_700_000, "high");
+  assert(highIdle >= 30 && highIdle <= 60, `high idleSignal stays in 30-60, got ${highIdle}`);
+  assert(highStandbySignal(0) >= 30 && highStandbySignal(0) <= 60, "high wave starts inside the band");
+
+  const intoHigh = new TeaserEngine(DEFAULTS, 0, () => 0.5, "far");
+  intoHigh.snapshot(1_000);
+  intoHigh.setMode("high", 2_000);
+  const jumped = intoHigh.snapshot(2_000);
+  assert(jumped.signal >= 30 && jumped.signal <= 60, `switching into high jumps into 30-60 immediately, got ${jumped.signal}`);
+
   const switchEngine = new TeaserEngine(DEFAULTS, 0, () => 0.5, "far");
   switchEngine.snapshot(1_000);
   switchEngine.setMode("close", 2_000);
@@ -161,10 +199,12 @@ async function main() {
   assert(row.teaserMode === "far", `legacy rows default to far, got ${row.teaserMode}`);
   migrated.setTeaserMode("close");
   assert(migrated.getRow().teaserMode === "close", "setTeaserMode persists close");
+  migrated.setTeaserMode("high");
+  assert(migrated.getRow().teaserMode === "high", "setTeaserMode persists high");
   migrated.close();
 
   const reopened = openDb(dataDir);
-  assert(reopened.getRow().teaserMode === "close", "teaserMode survives reopen");
+  assert(reopened.getRow().teaserMode === "high", "teaserMode high survives reopen");
   reopened.close();
 
   const store = openPushStore(dataDir);
@@ -173,7 +213,7 @@ async function main() {
   store.close();
 
   const again = openDb(dataDir);
-  assert(again.getRow().teaserMode === "close", "second open is idempotent");
+  assert(again.getRow().teaserMode === "high", "second open is idempotent");
   again.close();
   fs.rmSync(dataDir, { recursive: true, force: true });
 
@@ -190,6 +230,9 @@ async function main() {
   const closeBlipRow = { active: false, startedAt: null, durationMs: 60_000, updatedAt: 0, teaserMode: "close" as TeaserMode };
   const closeNotify = await maybeNotifyRamp(notifyStore, closeBlipRow, Date.now(), send);
   assert(closeNotify === false, "close teaser blip never notifies");
+  const highRow = { active: false, startedAt: null, durationMs: 60_000, updatedAt: 0, teaserMode: "high" as TeaserMode };
+  const highNotify = await maybeNotifyRamp(notifyStore, highRow, Date.now(), send);
+  assert(highNotify === false, "high standby never notifies");
   assert(sends === 0, `push sender must stay unused for teasers, got ${sends}`);
   notifyStore.close();
   fs.rmSync(notifyDir, { recursive: true, force: true });
@@ -230,7 +273,7 @@ async function main() {
     const unauth = await fetch(`${base}/api/admin/teaser-mode`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mode: "close" }),
+      body: JSON.stringify({ mode: "high" }),
     });
     assert(unauth.status === 401, `unauth teaser-mode => 401, got ${unauth.status}`);
 
@@ -353,6 +396,78 @@ async function main() {
     ).json()) as { teaserMode?: string; active?: boolean };
     assert(afterStop.active === false, "standby after stop");
     assert(afterStop.teaserMode === "close", "STOP keeps the selected closer mode");
+
+    const setHigh = await fetch(`${base}/api/admin/teaser-mode`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ mode: "high" }),
+    });
+    assert(setHigh.ok, `set high ok, got ${setHigh.status}`);
+    const highBody = (await setHigh.json()) as { teaserMode?: string; active?: boolean; signal?: number };
+    assert(highBody.teaserMode === "high", "POST returns high");
+    assert(highBody.active === false, "setting high does not start the real ramp");
+    assert((highBody.signal ?? 0) >= 30 && (highBody.signal ?? 0) <= 60, `high jumps into 30-60 immediately, got ${highBody.signal}`);
+
+    const publicHigh = (await (await fetch(`${base}/api/state`)).json()) as Record<string, unknown> & {
+      active: boolean;
+      signal: number;
+    };
+    assert(!("teaserMode" in publicHigh), "kids /api/state must not reveal high teaserMode");
+    assert(publicHigh.active === false, "high teaser is not the real ramp");
+    assert(publicHigh.signal >= 30 && publicHigh.signal <= 60, `high live signal starts in 30-60, got ${publicHigh.signal}`);
+
+    const statusHigh = (await (
+      await fetch(`${base}/api/admin/status`, { headers: { Cookie: cookie } })
+    ).json()) as { teaserMode?: string };
+    assert(statusHigh.teaserMode === "high", "admin status exposes high");
+
+    let liveHighMin = 100;
+    let liveHighMax = 0;
+    let sawLiveLow = false;
+    let sawLivePeak = false;
+    for (let i = 0; i < 160; i++) {
+      const s = (await (await fetch(`${base}/api/state`)).json()) as {
+        active: boolean;
+        signal: number;
+      };
+      liveHighMin = Math.min(liveHighMin, s.signal);
+      liveHighMax = Math.max(liveHighMax, s.signal);
+      assert(s.active === false, "high remains standby");
+      assert(s.signal >= 30 && s.signal <= 60, `high live signal stays in 30-60, got ${s.signal}`);
+      if (s.signal >= 30 && s.signal <= 38) sawLiveLow = true;
+      if (s.signal >= 50 && s.signal <= 60) sawLivePeak = true;
+      if (sawLiveLow && sawLivePeak) break;
+      await sleep(80);
+    }
+    assert(sawLiveLow, `high live signal should ease toward 30-38, min=${liveHighMin}`);
+    assert(sawLivePeak, `high live signal should surge toward 50-60, max=${liveHighMax}`);
+
+    const dbAfterHigh = openDb(serverDir);
+    assert(dbAfterHigh.getRow().teaserMode === "high", "high mode persisted in sqlite");
+    dbAfterHigh.close();
+    const pushAfterHigh = openPushStore(serverDir);
+    assert(pushAfterHigh.getNotifiedStartedAt() == null, "high standby must not set notified_started_at");
+    pushAfterHigh.close();
+
+    const startFromHigh = await fetch(`${base}/api/admin/start`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ durationMs: 30_000 }),
+    });
+    assert(startFromHigh.ok, "start from high ok");
+    const startedFromHigh = (await startFromHigh.json()) as { active: boolean };
+    assert(startedFromHigh.active === true, "START takes over immediately from high");
+
+    const stopFromHigh = await fetch(`${base}/api/admin/stop`, { method: "POST", headers: { Cookie: cookie } });
+    assert(stopFromHigh.ok, "stop from high ok");
+    const afterHighStop = (await (
+      await fetch(`${base}/api/admin/status`, { headers: { Cookie: cookie } })
+    ).json()) as { teaserMode?: string; active?: boolean; signal?: number };
+    assert(afterHighStop.active === false, "standby after stop from high");
+    assert(afterHighStop.teaserMode === "high", "STOP keeps the selected high mode");
+    const resumedHigh = (await (await fetch(`${base}/api/state`)).json()) as { signal: number; active: boolean };
+    assert(resumedHigh.active === false, "high resumes as standby");
+    assert(resumedHigh.signal >= 30 && resumedHigh.signal <= 60, `STOP returns to high 30-60, got ${resumedHigh.signal}`);
 
     console.log("teaser-mode tests ok");
   } catch (err) {
