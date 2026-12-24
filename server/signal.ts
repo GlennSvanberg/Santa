@@ -1,7 +1,7 @@
 import { labelFor, phaseFor, type RadarPhase } from "./copy.js";
 import type { TeaserSnapshot } from "./teaser.js";
 
-export type TeaserMode = "far" | "close" | "high";
+export type TeaserMode = "far" | "close" | "high" | "extra_high";
 
 export type SantaLocation = "north_pole" | "human_world";
 
@@ -15,7 +15,7 @@ export type TrackerRow = {
 };
 
 export function normalizeTeaserMode(value: unknown): TeaserMode | null {
-  if (value === "far" || value === "close" || value === "high") return value;
+  if (value === "far" || value === "close" || value === "high" || value === "extra_high") return value;
   return null;
 }
 
