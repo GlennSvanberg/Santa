@@ -128,27 +128,6 @@ input {
   padding-top: 4px;
 }
 
-.sound-pill {
-  position: absolute;
-  top: max(10px, env(safe-area-inset-top));
-  right: 12px;
-  z-index: 3;
-  min-height: 32px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1px solid rgba(244, 201, 93, 0.4);
-  background: rgba(31, 7, 12, 0.82);
-  color: var(--gold-soft);
-  font-family: "Share Tech Mono", ui-monospace, monospace;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  cursor: pointer;
-}
-
-.sound-pill.on {
-  box-shadow: 0 0 12px rgba(230, 57, 70, 0.28);
-}
-
 .eyebrow {
   margin: 0;
   letter-spacing: 0.28em;
